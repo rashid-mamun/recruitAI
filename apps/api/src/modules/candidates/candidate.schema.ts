@@ -21,8 +21,69 @@ const UPDATE_CANDIDATE_STATUSES = [
     'interested',
     'scheduling',
     'hired',
+    'rejected',
     'not_interested',
 ] as const;
+
+const link = (label: string) =>
+    z.preprocess(
+        // People paste addresses without https://, and Excel exports them that way too.
+        value =>
+            typeof value === 'string' && value.trim() && !/^https?:\/\//i.test(value.trim())
+                ? `https://${value.trim()}`
+                : typeof value === 'string'
+                  ? value.trim()
+                  : value,
+        z.union([z.literal(''), z.string().url(`${label} link is not valid`).max(500)]).default('')
+    );
+
+/** What a person or a CSV row can say about a new candidate. */
+export const newCandidateSchema = z.object({
+    name: z
+        .string({ required_error: 'Name is missing' })
+        .trim()
+        .min(2, 'Name is too short')
+        .max(160, 'Name is too long'),
+    email: z
+        .union([z.literal(''), z.string().trim().toLowerCase().email('Email is not valid')])
+        .default(''),
+    phone: z.string().trim().max(50, 'Phone number is too long').default(''),
+    currentTitle: z.string().trim().max(200).default(''),
+    currentCompany: z.string().trim().max(200).default(''),
+    headline: z.string().trim().max(300).default(''),
+    summary: z.string().trim().max(10000).default(''),
+    location: z.string().trim().max(200).default(''),
+    linkedinUrl: link('LinkedIn').transform(value =>
+        value.includes('linkedin.com/') ? value.replace(/[?#].*$/, '').replace(/\/+$/, '') : value
+    ),
+    portfolioUrl: link('Portfolio'),
+    githubUrl: link('GitHub'),
+    skills: z.array(z.string().trim().min(1).max(100)).max(100).default([]),
+    experience: z.string().trim().max(10000).default(''),
+    notes: z.string().trim().max(10000).default(''),
+    tags: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+    source: z.string().trim().max(80).default(''),
+});
+export type NewCandidate = z.infer<typeof newCandidateSchema>;
+
+export const resumeFileSchema = z.object({
+    filename: z.string().trim().min(1).max(220),
+    mimeType: z.string().trim().min(1).max(160),
+    contentBase64: z.string().min(1),
+});
+
+export const createCandidateSchema = newCandidateSchema.extend({
+    jobId: z.string().regex(/^[a-f\d]{24}$/i, 'Choose a role'),
+    resume: resumeFileSchema.optional(),
+    score: z.boolean().default(true),
+});
+export type CreateCandidateDto = z.infer<typeof createCandidateSchema>;
+
+export const importCandidatesSchema = z.object({
+    csv: z.string().min(1, 'Choose a CSV file').max(2_000_000, 'This file is too large'),
+    preview: z.boolean().default(false),
+    score: z.boolean().default(true),
+});
 
 /**
  * Query schema for listing candidates by job

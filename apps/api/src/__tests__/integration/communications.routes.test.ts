@@ -88,7 +88,9 @@ describe('Communication templates, delivery history, and interview invites', () 
         expect(inviteRes.status).toBe(201);
         expect(inviteRes.body.data.calendarEventUrl).toContain('calendar.google.com');
         expect(await EmailDelivery.countDocuments({ candidateId: candidate._id })).toBe(2);
+        // Email is not set up in tests, so nothing may claim that an invitation went out.
+        expect(inviteRes.body.data.sent).toBe(false);
         const savedInterview = await Interview.findById(interview._id).lean();
-        expect(savedInterview?.inviteSentAt).toBeTruthy();
+        expect(savedInterview?.inviteSentAt).toBeNull();
     });
 });

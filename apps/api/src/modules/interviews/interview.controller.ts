@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { asyncHandler } from '@/middleware/errorHandler';
+import { AppError, asyncHandler } from '@/middleware/errorHandler';
 import { recordAuditLog } from '@/modules/audit/audit.service';
 import * as InterviewService from './interview.service';
 import {
@@ -15,8 +15,10 @@ import { Interview } from './interview.model';
 
 export const createInterview = asyncHandler(async (req: Request, res: Response) => {
     const dto = createInterviewSchema.parse(req.body);
-    const interview = await InterviewService.createInterview(dto, getAuthUser(req).organizationId);
-    res.status(201).json({ success: true, data: interview });
+    const { organizationId } = getAuthUser(req);
+    const interview = await InterviewService.createInterview(dto, organizationId);
+    const clashes = await InterviewService.findClashes(interview, organizationId);
+    res.status(201).json({ success: true, data: interview, clashes });
 });
 
 export const listInterviews = asyncHandler(async (req: Request, res: Response) => {
@@ -39,12 +41,18 @@ export const getInterview = asyncHandler(async (req: Request, res: Response) => 
 
 export const updateInterview = asyncHandler(async (req: Request, res: Response) => {
     const dto = updateInterviewSchema.parse(req.body);
-    const interview = await InterviewService.updateInterview(
-        req.params.id,
-        dto,
-        getAuthUser(req).organizationId
-    );
-    res.json({ success: true, data: interview });
+    const { organizationId, workspaceRole } = getAuthUser(req);
+    // Interviewers record how it went. Planning stays with the recruiting team.
+    const notAllowed = Object.keys(dto).some(key => !['notes', 'status'].includes(key));
+    if (
+        workspaceRole === 'interviewer' &&
+        (notAllowed || (dto.status && !['completed', 'reviewed'].includes(dto.status)))
+    ) {
+        throw new AppError('Only the recruiting team can change the plan', 403, 'FORBIDDEN');
+    }
+    const interview = await InterviewService.updateInterview(req.params.id, dto, organizationId);
+    const clashes = await InterviewService.findClashes(interview, organizationId);
+    res.json({ success: true, data: interview, clashes });
 });
 
 export const deleteInterview = asyncHandler(async (req: Request, res: Response) => {

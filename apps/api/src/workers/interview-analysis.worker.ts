@@ -139,7 +139,7 @@ export function startInterviewAnalysisWorker(): Worker {
                         error: null,
                     },
                 },
-                { new: true, upsert: true, runValidators: true }
+                { returnDocument: 'after', upsert: true, runValidators: true }
             ).lean();
 
             await Interview.findByIdAndUpdate(interviewId, {

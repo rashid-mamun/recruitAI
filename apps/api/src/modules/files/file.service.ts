@@ -8,6 +8,7 @@ import { logger } from '@/config/logger';
 import { AppError, NotFoundError, ValidationError } from '@/middleware/errorHandler';
 import { organizationFilter, organizationObjectId } from '@/utils/tenant';
 import { FileAsset } from './file-asset.model';
+import { extractDocumentText } from './document-text';
 import { scanFile } from './file-scan.service';
 import { getStorageProvider } from './storage.provider';
 import type { IFileAsset } from '@/types';
@@ -38,9 +39,7 @@ export async function uploadFile(
     if (buffer.byteLength > maxBytes)
         throw new ValidationError(`File must be ${maxBytes / 1024 / 1024}MB or smaller`);
 
-    if (dto.kind === 'resume' && !ALLOWED_MIME_TYPES.has(dto.mimeType)) {
-        throw new ValidationError('Resume must be a PDF, DOC, DOCX, or plain text file');
-    }
+    if (dto.kind === 'resume') assertResumeFile(dto.mimeType, buffer);
     if (dto.kind === 'audio' && !dto.mimeType.startsWith('audio/')) {
         throw new ValidationError('Audio upload must use an audio MIME type');
     }
@@ -84,7 +83,7 @@ export async function uploadFile(
         scanStatus: scan.status,
         scanDetails: scan.details,
         uploadedBy: uploadedBy ?? null,
-        extractedText: dto.extractedText || extractPlainText(dto.mimeType, buffer),
+        extractedText: dto.extractedText || (await extractDocumentText(dto.mimeType, buffer)),
     });
 
     if (dto.ownerType === 'candidate' && dto.kind === 'resume' && dto.ownerId) {
@@ -151,7 +150,12 @@ export async function deleteStoredFiles(filter: Record<string, unknown>): Promis
     await FileAsset.deleteMany({ _id: { $in: assets.map(asset => asset._id) } });
 }
 
-function extractPlainText(mimeType: string, buffer: Buffer): string {
-    if (mimeType === 'text/plain') return buffer.toString('utf8').slice(0, 200000);
-    return '';
+export function assertResumeFile(mimeType: string, buffer: Buffer): void {
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+        throw new ValidationError('Resume must be a PDF, DOC, DOCX, or plain text file');
+    }
+    if (buffer.byteLength === 0) throw new ValidationError('Uploaded file is empty');
+    if (buffer.byteLength > MAX_FILE_BYTES) {
+        throw new ValidationError('Resume must be 5MB or smaller');
+    }
 }

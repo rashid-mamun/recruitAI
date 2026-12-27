@@ -80,10 +80,22 @@ export const sendInterviewInvite = asyncHandler(async (req: Request, res: Respon
     );
     await recordAuditLog({
         req,
-        action: 'interview.invite_sent',
+        action: data.sent ? 'interview.invite_sent' : 'interview.invite_previewed',
         resourceType: 'interview',
         resourceId: req.params.id,
         after: { deliveryId: data.delivery._id },
     });
     res.status(201).json({ success: true, data });
+});
+
+export const cancelInterview = asyncHandler(async (req: Request, res: Response) => {
+    const auth = getAuthUser(req);
+    const data = await service.cancelInterview(auth.organizationId!, auth.userId!, req.params.id);
+    await recordAuditLog({
+        req,
+        action: 'interview.cancelled',
+        resourceType: 'interview',
+        resourceId: req.params.id,
+    });
+    res.json({ success: true, data });
 });

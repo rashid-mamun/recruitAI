@@ -81,7 +81,7 @@ export async function upsertScorecard(
                 passingScore: dto.passingScore,
             },
         },
-        { new: true, upsert: true, runValidators: true }
+        { returnDocument: 'after', upsert: true, runValidators: true }
     ).lean();
 
     return scorecard as unknown as IJobScorecard;
@@ -142,7 +142,7 @@ export async function evaluateCandidate(
                 source: latestAnalysis?.source === 'ai' ? 'ai' : 'fallback',
             },
         },
-        { new: true, upsert: true, runValidators: true }
+        { returnDocument: 'after', upsert: true, runValidators: true }
     ).lean();
 
     return evaluation as unknown as IEvaluation;
@@ -218,7 +218,7 @@ export async function saveScorecardTemplate(
         const template = await ScorecardTemplate.findOneAndUpdate(
             { _id: id, organizationId },
             { $set: values },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         ).lean();
         if (!template) throw new NotFoundError('Scorecard template');
         return template;
@@ -278,7 +278,7 @@ export async function reviewEvaluation(
     const evaluation = await Evaluation.findOneAndUpdate(
         { _id: evaluationId, organizationId },
         { $set: { reviewStatus: 'reviewed', reviewedBy: userId, reviewedAt: new Date() } },
-        { new: true }
+        { returnDocument: 'after' }
     ).lean();
     if (!evaluation) throw new NotFoundError('Evaluation');
     return evaluation;

@@ -2,7 +2,10 @@ import { Candidate } from '@/modules/candidates/candidate.model';
 import { BEFORE_CONTACTED } from '@/modules/candidates/candidate.stage';
 import { Job } from '@/modules/jobs/job.model';
 import { Organization } from '@/modules/organizations/organization.model';
-import { ConflictError, NotFoundError, ValidationError } from '@/middleware/errorHandler';
+import { AppError, ConflictError, NotFoundError, ValidationError } from '@/middleware/errorHandler';
+import { User } from '@/modules/auth/user.model';
+import { createNotification } from '@/modules/notifications/notification.service';
+import { calendarFile, googleCalendarUrl, readableTime, type CalendarEvent } from './calendar';
 import { sendTransactionalEmail } from '@/services/email.service';
 import { CommunicationTemplate } from './communication-template.model';
 import { EmailDelivery } from './email-delivery.model';
@@ -16,7 +19,7 @@ export async function saveTemplate(organizationId: string, userId: string, dto: 
         const value = await CommunicationTemplate.findOneAndUpdate(
             { _id: id, organizationId },
             { $set: dto },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         ).lean();
         if (!value) throw new NotFoundError('Template');
         return value;
@@ -40,9 +43,10 @@ export async function sendCandidateEmail(
     if (!candidate) throw new NotFoundError('Candidate');
     if (!candidate.email) throw new ValidationError('Candidate does not have an email address');
     assertMayContact(candidate);
-    const [job, organization] = await Promise.all([
+    const [job, organization, sender] = await Promise.all([
         Job.findOne({ _id: candidate.jobId, organizationId }).lean(),
         Organization.findById(organizationId).select('name').lean(),
+        User.findById(userId).select('email').lean(),
     ]);
     if (!job) throw new NotFoundError('Job');
     const template = dto.templateId
@@ -62,6 +66,8 @@ export async function sendCandidateEmail(
             subject,
             html: textHtml(body),
             text: body,
+            fromName: organization?.name,
+            replyTo: sender?.email,
         });
         const delivery = await EmailDelivery.create({
             organizationId,
@@ -125,62 +131,219 @@ export async function applyDeliveryEvent(providerMessageId: string, event: strin
                 ...(event === 'replied' ? { repliedAt: new Date() } : {}),
             },
         },
-        { new: true }
+        { returnDocument: 'after' }
     ).lean();
 }
+type InterviewMail = Awaited<ReturnType<typeof loadInterviewMail>>;
+
+/** Everything an interview email needs, checked before anything is sent. */
+async function loadInterviewMail(organizationId: string, userId: string, interviewId: string) {
+    const interview = await Interview.findOne({ _id: interviewId, organizationId }).lean();
+    if (!interview) throw new NotFoundError('Interview');
+    const [candidate, job, organization, sender, interviewers] = await Promise.all([
+        Candidate.findOne({ _id: interview.candidateId, organizationId }).lean(),
+        Job.findOne({ _id: interview.jobId, organizationId }).lean(),
+        Organization.findById(organizationId).select('name').lean(),
+        User.findById(userId).select('name email').lean(),
+        User.find({ _id: { $in: interview.interviewerIds ?? [] } })
+            .select('name email')
+            .lean(),
+    ]);
+    if (!candidate) throw new NotFoundError('Candidate');
+    if (!job) throw new NotFoundError('Job');
+    return { interview, candidate, job, organization, sender: sender!, interviewers };
+}
+
+function interviewEvent(mail: InterviewMail, sequence: number, cancelled = false): CalendarEvent {
+    const { interview, candidate, job, organization, sender, interviewers } = mail;
+    const start = new Date(interview.scheduledAt!);
+    return {
+        uid: interview._id.toString(),
+        title: `${interview.title}: ${job.title}`,
+        start,
+        end: new Date(start.getTime() + (interview.durationMinutes || 60) * 60_000),
+        description: [
+            `${candidate.name}, ${job.title}`,
+            organization?.name,
+            interviewers.length && `With ${interviewers.map(person => person.name).join(', ')}`,
+            interview.location && `Where: ${interview.location}`,
+        ]
+            .filter(Boolean)
+            .join('\n'),
+        location: interview.location ?? '',
+        organizer: { name: sender.name, email: sender.email },
+        attendees: [candidate, ...interviewers].flatMap(person =>
+            person.email ? [{ name: person.name, email: person.email }] : []
+        ),
+        sequence,
+        cancelled,
+    };
+}
+
+/** Email the candidate and record it, then tell the interviewers in the app and by email. */
+async function deliverInterviewMail(
+    mail: InterviewMail,
+    event: CalendarEvent,
+    message: { subject: string; body: string; notice: string }
+) {
+    const { interview, candidate, job, organization, sender, interviewers } = mail;
+    const organizationId = interview.organizationId!.toString();
+    const email = (to: string, body: string) =>
+        sendTransactionalEmail({
+            to,
+            subject: message.subject,
+            html: textHtml(body),
+            text: body,
+            fromName: organization?.name,
+            replyTo: sender.email,
+            attachments: [
+                {
+                    filename: 'interview.ics',
+                    content: calendarFile(event),
+                    contentType: `text/calendar; method=${event.cancelled ? 'CANCEL' : 'REQUEST'}`,
+                },
+            ],
+        });
+    const record = {
+        organizationId,
+        candidateId: candidate._id,
+        jobId: job._id,
+        interviewId: interview._id,
+        to: candidate.email!,
+        subject: message.subject,
+        body: message.body,
+        sentBy: sender._id.toString(),
+    };
+
+    let sent: Awaited<ReturnType<typeof sendTransactionalEmail>>;
+    try {
+        sent = await email(candidate.email!, message.body);
+    } catch (error) {
+        await EmailDelivery.create({
+            ...record,
+            status: 'failed',
+            provider: 'smtp',
+            error: error instanceof Error ? error.message : String(error),
+        });
+        throw new AppError(
+            'The email could not be sent. Check the address, or try again in a moment.',
+            502,
+            'EMAIL_DELIVERY_FAILED'
+        );
+    }
+    const delivery = await EmailDelivery.create({
+        ...record,
+        status: sent.provider === 'smtp' ? 'sent' : 'preview',
+        provider: sent.provider,
+        providerMessageId: sent.messageId ?? null,
+        sentAt: new Date(),
+    });
+    // The candidate has the email by now, so a problem here must not look like a failed invite.
+    await Promise.allSettled(
+        interviewers.flatMap(person => [
+            createNotification({
+                organizationId,
+                recipientUserId: person._id.toString(),
+                type: 'interview',
+                message: message.notice,
+                link: `/interviews/${interview._id}`,
+            }),
+            ...(sent.provider === 'smtp' ? [email(person.email, message.notice)] : []),
+        ])
+    );
+    return delivery.toJSON();
+}
+
 export async function sendInterviewInvite(
     organizationId: string,
     userId: string,
     interviewId: string
 ) {
-    const interview = await Interview.findOne({ _id: interviewId, organizationId }).lean();
-    if (!interview) throw new NotFoundError('Interview');
+    const mail = await loadInterviewMail(organizationId, userId, interviewId);
+    const { interview, candidate, job } = mail;
     if (!interview.scheduledAt)
         throw new ValidationError('Schedule the interview before sending an invite');
-    const [candidate, job] = await Promise.all([
-        Candidate.findOne({ _id: interview.candidateId, organizationId }).lean(),
-        Job.findOne({ _id: interview.jobId, organizationId }).lean(),
-    ]);
-    if (!candidate?.email) throw new ValidationError('Candidate does not have an email address');
+    if (!['draft', 'scheduled'].includes(interview.status)) {
+        throw new ConflictError('This interview is already over or was cancelled.');
+    }
+    if (new Date(interview.scheduledAt) < new Date()) {
+        throw new ValidationError('This time has passed. Choose a new time first.');
+    }
+    if (!candidate.email) throw new ValidationError('Candidate does not have an email address');
     assertMayContact(candidate);
-    if (!job) throw new NotFoundError('Job');
-    const start = new Date(interview.scheduledAt);
-    const end = new Date(start.getTime() + (interview.durationMinutes || 60) * 60_000);
-    const calendarEventUrl = googleCalendarUrl(
-        interview.title,
-        start,
-        end,
-        `${candidate.name} · ${job.title}`
-    );
-    const body = `Hello ${candidate.name},\n\nYour ${interview.title} for ${job.title} is scheduled for ${start.toISOString()}.\n\nAdd to Google Calendar: ${calendarEventUrl}`;
-    const ics = calendarIcs(interview._id.toString(), interview.title, start, end, body);
-    const sent = await sendTransactionalEmail({
-        to: candidate.email,
-        subject: `Interview invitation: ${job.title}`,
-        html: textHtml(body),
-        text: body,
-        attachments: [{ filename: 'interview.ics', content: ics, contentType: 'text/calendar' }],
-    });
-    const delivery = await EmailDelivery.create({
-        organizationId,
-        candidateId: candidate._id,
-        jobId: job._id,
-        interviewId: interview._id,
-        to: candidate.email,
-        subject: `Interview invitation: ${job.title}`,
+
+    const updated = Boolean(interview.inviteSentAt);
+    const sequence = (interview.inviteSequence ?? 0) + 1;
+    const event = interviewEvent(mail, sequence);
+    const calendarEventUrl = googleCalendarUrl(event);
+    const when = readableTime(event.start, interview.timezone || 'UTC');
+    const body = [
+        `Hello ${candidate.name},`,
+        updated
+            ? `The details of your interview for ${job.title} have changed.`
+            : `You are invited to an interview for ${job.title}.`,
+        [
+            `When: ${when}`,
+            `How long: ${interview.durationMinutes || 60} minutes`,
+            interview.location && `Where: ${interview.location}`,
+        ]
+            .filter(Boolean)
+            .join('\n'),
+        `Add it to Google Calendar: ${calendarEventUrl}`,
+        'If this time does not suit you, reply to this email.',
+    ].join('\n\n');
+    const delivery = await deliverInterviewMail(mail, event, {
+        subject: `${updated ? 'Updated interview' : 'Interview invitation'}: ${job.title}`,
         body,
-        status: sent.provider === 'smtp' ? 'sent' : 'preview',
-        provider: sent.provider,
-        providerMessageId: sent.messageId ?? null,
-        sentBy: userId,
-        sentAt: new Date(),
+        notice: `Interview with ${candidate.name} for ${job.title}: ${when}`,
     });
+
+    // A preview never reached anyone, so it does not count as an invitation.
+    const sent = delivery.provider === 'smtp';
     await Interview.updateOne(
         { _id: interviewId, organizationId },
-        { $set: { status: 'scheduled', calendarEventUrl, inviteSentAt: new Date() } }
+        {
+            $set: {
+                status: 'scheduled',
+                calendarEventUrl,
+                ...(sent
+                    ? { inviteSentAt: new Date(), inviteOutdated: false, inviteSequence: sequence }
+                    : {}),
+            },
+        }
     );
-    return { delivery: delivery.toJSON(), calendarEventUrl };
+    return { delivery, calendarEventUrl, sent };
 }
+
+export async function cancelInterview(organizationId: string, userId: string, interviewId: string) {
+    const mail = await loadInterviewMail(organizationId, userId, interviewId);
+    const { interview, candidate, job } = mail;
+    if (!['draft', 'scheduled'].includes(interview.status)) {
+        throw new ConflictError('Only an interview that has not happened yet can be cancelled.');
+    }
+    await Interview.updateOne(
+        { _id: interviewId, organizationId },
+        { $set: { status: 'cancelled' } }
+    );
+
+    // Nobody was invited, so there is nobody to tell.
+    if (!interview.inviteSentAt || !interview.scheduledAt || !candidate.email) {
+        return { notified: false };
+    }
+    const when = readableTime(new Date(interview.scheduledAt), interview.timezone || 'UTC');
+    const event = interviewEvent(mail, (interview.inviteSequence ?? 0) + 1, true);
+    try {
+        const delivery = await deliverInterviewMail(mail, event, {
+            subject: `Interview cancelled: ${job.title}`,
+            body: `Hello ${candidate.name},\n\nYour interview for ${job.title} on ${when} is cancelled.`,
+            notice: `Cancelled: interview with ${candidate.name} for ${job.title}, ${when}`,
+        });
+        return { notified: delivery.provider === 'smtp' };
+    } catch {
+        return { notified: false };
+    }
+}
+
 function assertMayContact(candidate: { consentStatus?: string | null }) {
     if (candidate.consentStatus === 'withdrawn') {
         throw new ConflictError('This candidate withdrew consent and cannot be contacted.');
@@ -191,36 +354,4 @@ function render(value: string, variables: Record<string, string>) {
 }
 function textHtml(value: string) {
     return `<div style="font-family:Arial,sans-serif;white-space:pre-wrap">${value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>`;
-}
-function calendarStamp(value: Date) {
-    return value
-        .toISOString()
-        .replace(/[-:]/g, '')
-        .replace(/\.\d{3}/, '');
-}
-function googleCalendarUrl(title: string, start: Date, end: Date, details: string) {
-    const params = new URLSearchParams({
-        action: 'TEMPLATE',
-        text: title,
-        dates: `${calendarStamp(start)}/${calendarStamp(end)}`,
-        details,
-    });
-    return `https://calendar.google.com/calendar/render?${params.toString()}`;
-}
-function calendarIcs(uid: string, title: string, start: Date, end: Date, description: string) {
-    const clean = (value: string) => value.replace(/[\n,;]/g, match => `\\${match}`);
-    return [
-        'BEGIN:VCALENDAR',
-        'VERSION:2.0',
-        'PRODID:-//RecruitAI//Interview//EN',
-        'BEGIN:VEVENT',
-        `UID:${uid}@recruitai`,
-        `DTSTAMP:${calendarStamp(new Date())}`,
-        `DTSTART:${calendarStamp(start)}`,
-        `DTEND:${calendarStamp(end)}`,
-        `SUMMARY:${clean(title)}`,
-        `DESCRIPTION:${clean(description)}`,
-        'END:VEVENT',
-        'END:VCALENDAR',
-    ].join('\r\n');
 }

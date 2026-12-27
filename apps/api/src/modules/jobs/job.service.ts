@@ -8,25 +8,29 @@ import {
 } from '@/modules/candidates/candidate.stats';
 import { NotFoundError } from '@/middleware/errorHandler';
 import { organizationFilter, organizationObjectId } from '@/utils/tenant';
-import { cacheGet, cacheSet, cacheDel, cacheDelPattern, CacheKeys, CacheTTL } from '@/config/redis';
+import { cacheGet, cacheSet, cacheDel, CacheKeys, CacheTTL } from '@/config/redis';
 import type { CreateJobDto, UpdateJobDto, JobQueryDto } from './job.schema';
 import type { IJob } from '@/types';
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export async function createJob(dto: CreateJobDto, organizationId?: string): Promise<IJob> {
     const job = await Job.create({
         ...dto,
         organizationId: organizationObjectId(organizationId) ?? null,
     });
-    await cacheDelPattern('candidates:*');
     return job.toJSON() as unknown as IJob;
 }
 
 export async function listJobs(query: JobQueryDto, organizationId?: string) {
-    const { page, limit, status, search, sort } = query;
+    const { page, limit, status, search, sort, archived } = query;
 
-    const filter: Record<string, unknown> = { ...organizationFilter(organizationId) };
+    const filter: Record<string, unknown> = {
+        ...organizationFilter(organizationId),
+        deletedAt: archived ? { $ne: null } : null,
+    };
     if (status) filter.status = status;
-    if (search) filter.$text = { $search: search };
+    if (search) filter.title = { $regex: escapeRegex(search), $options: 'i' };
 
     const sortField = sort.startsWith('-') ? sort.slice(1) : sort;
     const sortDir = sort.startsWith('-') ? -1 : 1;
@@ -53,7 +57,9 @@ export async function listJobs(query: JobQueryDto, organizationId?: string) {
                 new: stages.in('new', 'sourced'),
                 scored: stages.scored,
                 contacted: stages.contacted,
+                replied: stages.in('responded', 'interested', 'scheduling', 'hired'),
                 interested: stages.in('interested'),
+                scheduling: stages.in('scheduling'),
                 hired: stages.in('hired'),
                 topScore: stages.topScore,
                 avgScore: stages.avgScore,
@@ -92,7 +98,7 @@ export async function updateJob(
     const job = await Job.findOneAndUpdate(
         { _id: id, ...organizationFilter(organizationId) },
         { $set: dto },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).lean();
 
     if (!job) throw new NotFoundError('Job');
@@ -108,6 +114,16 @@ export async function deleteJob(id: string, organizationId?: string): Promise<vo
     ).lean();
     if (!job) throw new NotFoundError('Job');
     await cacheDel(CacheKeys.job(organizationId ?? 'missing', id));
+}
+
+export async function restoreJob(id: string, organizationId?: string): Promise<IJob> {
+    const job = await Job.findOneAndUpdate(
+        { _id: id, ...organizationFilter(organizationId), deletedAt: { $ne: null } },
+        { $set: { deletedAt: null } },
+        { returnDocument: 'after' }
+    ).lean();
+    if (!job) throw new NotFoundError('Job');
+    return job as unknown as IJob;
 }
 
 /**

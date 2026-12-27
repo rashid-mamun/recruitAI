@@ -118,11 +118,11 @@ export interface ICandidate {
     organizationId?: string | null;
     jobId: string;
     name: string;
-    email?: string;
+    email?: string | null;
     phone?: string;
     currentCompany?: string;
     currentTitle?: string;
-    linkedinUrl: string;
+    linkedinUrl?: string;
     headline: string;
     summary: string;
     skills: string[];
@@ -189,8 +189,15 @@ export interface IInterview {
     notes: string;
     transcriptText?: string;
     analysisId?: string | null;
+    /** Video call link or address. */
+    location?: string;
+    /** Time zone the invitation is written in, such as Asia/Dhaka. */
+    timezone?: string;
     calendarEventUrl?: string | null;
     inviteSentAt?: Date | null;
+    /** True when the details changed after the invitation went out. */
+    inviteOutdated?: boolean;
+    inviteSequence?: number;
     createdAt: Date;
     updatedAt: Date;
 }

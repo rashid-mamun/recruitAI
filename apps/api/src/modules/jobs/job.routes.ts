@@ -184,5 +184,6 @@ router.get('/:id/stats', JobController.getJobStats);
  *         description: Job not found
  */
 router.post('/:id/duplicate', JobController.duplicateJob);
+router.post('/:id/restore', JobController.restoreJob);
 
 export { router as jobRouter };

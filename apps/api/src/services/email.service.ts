@@ -11,13 +11,19 @@ function getTransporter(): Transporter {
         host: env.SMTP_HOST,
         port: env.SMTP_PORT,
         secure: env.SMTP_PORT === 465,
-        auth: {
-            user: env.SMTP_USER,
-            pass: env.SMTP_PASS,
-        },
+        auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
+        // Nodemailer waits minutes by default, far longer than a page does.
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 20_000,
     });
 
     return transporter;
+}
+
+/** Many providers sign in with something that is not an address, such as "apikey". */
+function fromAddress(): string {
+    return env.EMAIL_FROM || env.SMTP_USER || 'no-reply@localhost';
 }
 
 export function isEmailDeliveryConfigured(): boolean {
@@ -29,6 +35,9 @@ export async function sendTransactionalEmail(payload: {
     subject: string;
     html: string;
     text?: string;
+    /** Name shown as the sender, usually the workspace. */
+    fromName?: string;
+    replyTo?: string;
     attachments?: { filename: string; content: string; contentType?: string }[];
 }): Promise<{ provider: 'smtp' | 'preview'; messageId?: string }> {
     if (env.EMAIL_DELIVERY_MODE === 'preview' || !env.SMTP_HOST) {
@@ -38,9 +47,10 @@ export async function sendTransactionalEmail(payload: {
         });
         return { provider: 'preview' };
     }
+    const { fromName, ...message } = payload;
     const result = await getTransporter().sendMail({
-        from: `"RecruitAI" <${env.SMTP_USER}>`,
-        ...payload,
+        ...message,
+        from: { name: fromName ?? 'RecruitAI', address: fromAddress() },
     });
     return { provider: 'smtp', messageId: result.messageId };
 }
@@ -110,7 +120,7 @@ export async function sendTaskCompletedEmail(payload: {
     try {
         const { subject, html } = taskCompletedTemplate(payload);
         await getTransporter().sendMail({
-            from: `"Recruiting Bot 🤖" <${env.SMTP_USER}>`,
+            from: { name: 'RecruitAI', address: fromAddress() },
             to: env.ALERT_EMAIL_TO,
             subject,
             html,
@@ -137,7 +147,7 @@ export async function sendTaskFailedEmail(payload: {
     try {
         const { subject, html } = taskFailedTemplate(payload);
         await getTransporter().sendMail({
-            from: `"Recruiting Bot 🤖" <${env.SMTP_USER}>`,
+            from: { name: 'RecruitAI', address: fromAddress() },
             to: env.ALERT_EMAIL_TO,
             subject,
             html,
@@ -173,7 +183,7 @@ export async function sendPublicLeadEmail(payload: {
         };
 
         await getTransporter().sendMail({
-            from: `"RecruitAI" <${env.SMTP_USER}>`,
+            from: { name: 'RecruitAI', address: fromAddress() },
             to: env.ALERT_EMAIL_TO,
             subject:
                 payload.type === 'demo'
@@ -199,6 +209,38 @@ export async function sendPublicLeadEmail(payload: {
     }
 }
 
+export async function sendInviteEmail(payload: {
+    to: string;
+    inviterName: string;
+    workspaceName: string;
+    role: string;
+    acceptUrl: string;
+}): Promise<boolean> {
+    if (!isEmailDeliveryConfigured()) return false;
+    const { to, inviterName, workspaceName, role, acceptUrl } = payload;
+    try {
+        await sendTransactionalEmail({
+            to,
+            subject: `${inviterName} invited you to ${workspaceName} on RecruitAI`,
+            html: `
+                <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto;">
+                    <h2>Join ${escapeHtml(workspaceName)}</h2>
+                    <p>${escapeHtml(inviterName)} invited you to join as ${escapeHtml(role)}.</p>
+                    <p><a href="${escapeHtml(acceptUrl)}">Accept the invitation</a></p>
+                    <p>The link works for 7 days and only for ${escapeHtml(to)}.</p>
+                </div>
+            `,
+            text: `${inviterName} invited you to join ${workspaceName} as ${role}.\n\nAccept: ${acceptUrl}\n\nThe link works for 7 days and only for ${to}.`,
+        });
+        return true;
+    } catch (error) {
+        logger.warn('EmailService: failed to send invite email', {
+            error: error instanceof Error ? error.message : String(error),
+        });
+        return false;
+    }
+}
+
 export async function sendPasswordResetEmail(payload: {
     email: string;
     name: string;
@@ -218,7 +260,7 @@ export async function sendPasswordResetEmail(payload: {
 
     try {
         await getTransporter().sendMail({
-            from: `"RecruitAI" <${env.SMTP_USER}>`,
+            from: { name: 'RecruitAI', address: fromAddress() },
             to: payload.email,
             subject: 'Reset your RecruitAI password',
             html: `

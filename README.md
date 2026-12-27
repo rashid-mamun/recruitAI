@@ -60,7 +60,7 @@ recruitAI/
 
 ## Prerequisites
 
-- Node.js 20 or newer
+- Node.js 20.19 or newer
 - pnpm 9 or newer
 - Docker and Docker Compose, recommended for MongoDB and Redis
 

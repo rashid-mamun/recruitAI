@@ -6,6 +6,8 @@ import { Session } from './session.model';
 import { env } from '@/config/env';
 import { AppError, ConflictError } from '@/middleware/errorHandler';
 import {
+    acceptInvite,
+    previewInvite,
     ensureDefaultOrganization,
     createDefaultOrganizationForUser,
 } from '@/modules/organizations/organization.service';
@@ -88,12 +90,31 @@ export async function registerUser(
         throw new ConflictError('User already exists with this email');
     }
 
+    if (dto.inviteToken) {
+        const invite = await previewInvite(dto.inviteToken);
+        if (invite.email !== dto.email.toLowerCase()) {
+            throw new AppError(
+                'This invite was sent to a different email address',
+                403,
+                'INVITE_EMAIL_MISMATCH'
+            );
+        }
+    }
+
     const user = await User.create({
         name: dto.name,
         email: dto.email,
         password: dto.password,
         role: 'recruiter',
     });
+
+    // Someone who was invited joins that workspace, and does not need an empty one of their own.
+    if (dto.inviteToken) {
+        const { organizationId } = await acceptInvite(dto.inviteToken, user._id.toString());
+        const organization = await ensureDefaultOrganization(user, organizationId.toString());
+        user.defaultOrganizationId = organization._id as any;
+        return startSession(user, organization, context);
+    }
 
     const organization = await createDefaultOrganizationForUser(user);
     user.defaultOrganizationId = organization._id as any;
@@ -235,7 +256,7 @@ export async function refreshSession(
                 ...(context.ip ? { ip: context.ip } : {}),
             },
         },
-        { new: true }
+        { returnDocument: 'after' }
     );
 
     if (!session) {

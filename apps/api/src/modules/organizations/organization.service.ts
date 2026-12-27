@@ -3,8 +3,9 @@ import crypto from 'crypto';
 import { Organization } from './organization.model';
 import { Membership } from './membership.model';
 import { User } from '@/modules/auth/user.model';
-import { AppError, NotFoundError } from '@/middleware/errorHandler';
+import { AppError, ConflictError, NotFoundError } from '@/middleware/errorHandler';
 import { env } from '@/config/env';
+import { sendInviteEmail } from '@/services/email.service';
 import { createCheckoutSession } from './billing.service';
 import type { IOrganization, IMembership, OrganizationPlan } from '@/types';
 import type { InviteMemberDto, UpdateMemberDto } from './organization.schema';
@@ -61,10 +62,16 @@ export async function inviteMember(
     userId: string,
     organizationId: string,
     dto: InviteMemberDto
-): Promise<IMembership & { inviteToken?: string }> {
+): Promise<IMembership & { inviteToken: string; inviteUrl: string; emailSent: boolean }> {
     await requireManageAccess(userId, organizationId, true);
     const inviteToken = crypto.randomBytes(32).toString('base64url');
     const existingUser = await User.findOne({ email: dto.email.toLowerCase() }).lean();
+    if (
+        existingUser &&
+        (await Membership.exists({ organizationId, userId: existingUser._id, status: 'active' }))
+    ) {
+        throw new ConflictError('This person is already in the workspace.', 'ALREADY_MEMBER');
+    }
 
     const membership = await Membership.findOneAndUpdate(
         {
@@ -83,23 +90,56 @@ export async function inviteMember(
                 inviteExpiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 7),
             },
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
 
+    const [inviter, organization] = await Promise.all([
+        User.findById(userId).select('name').lean(),
+        Organization.findById(organizationId).select('name').lean(),
+    ]);
+    const inviteUrl = `${env.FRONTEND_URL.replace(/\/$/, '')}/invite#${inviteToken}`;
+    const emailSent = await sendInviteEmail({
+        to: dto.email.toLowerCase(),
+        inviterName: inviter?.name ?? 'A colleague',
+        workspaceName: organization?.name ?? 'a workspace',
+        role: dto.role,
+        acceptUrl: inviteUrl,
+    });
     return {
         ...(membership.toJSON() as unknown as IMembership),
         inviteToken,
+        inviteUrl,
+        emailSent,
     };
 }
 
-export async function acceptInvite(token: string, userId: string): Promise<IMembership> {
+async function findInvite(token: string) {
     const membership = await Membership.findOne({
         inviteTokenHash: hashToken(token),
         status: 'invited',
         inviteExpiresAt: { $gt: new Date() },
     }).select('+inviteTokenHash +inviteExpiresAt');
-
     if (!membership) throw new AppError('Invalid or expired invite', 400, 'INVALID_INVITE');
+    return membership;
+}
+
+/** What the invite page shows. Only someone who holds the link can ask. */
+export async function previewInvite(token: string) {
+    const membership = await findInvite(token);
+    const [organization, account] = await Promise.all([
+        Organization.findById(membership.organizationId).select('name').lean(),
+        User.exists({ email: membership.invitedEmail }),
+    ]);
+    return {
+        workspaceName: organization?.name ?? '',
+        role: membership.role,
+        email: membership.invitedEmail ?? '',
+        hasAccount: Boolean(account),
+    };
+}
+
+export async function acceptInvite(token: string, userId: string): Promise<IMembership> {
+    const membership = await findInvite(token);
 
     const user = await User.findById(userId).select('email').lean();
     if (membership.invitedEmail && user?.email?.toLowerCase() !== membership.invitedEmail) {
@@ -175,6 +215,13 @@ export async function createBillingCheckout(
     const organization = await Organization.findById(organizationId).lean();
     if (!organization) throw new NotFoundError('Organization');
 
+    if (env.BILLING_PROVIDER !== 'stripe' && env.NODE_ENV === 'production') {
+        throw new AppError(
+            'Online payment is not set up. Contact us to change your plan.',
+            503,
+            'BILLING_NOT_CONFIGURED'
+        );
+    }
     if (env.BILLING_PROVIDER === 'stripe') {
         const session = await createCheckoutSession({
             organizationId,

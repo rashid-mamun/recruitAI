@@ -174,7 +174,7 @@ export async function updateCandidateById(
     const candidate = await Candidate.findOneAndUpdate(
         { _id: id, ...organizationFilter(organizationId) },
         { $set: { ...dto, ...(dto.status === 'hired' ? { hiredAt: new Date() } : {}) } },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).lean();
 
     if (!candidate) throw new NotFoundError('Candidate');
@@ -246,7 +246,7 @@ export async function mergeCandidates(
                 lastActivityAt: new Date(),
             },
         },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).lean();
 
     await moveCandidateRecords(duplicateCandidateId, primaryCandidateId, organizationId);
@@ -507,7 +507,7 @@ export async function markMessageSent(
     const message = await Message.findOneAndUpdate(
         { _id: messageId, candidateId, role: 'ai', status: 'pending' },
         { $set: { status: 'sent', sentAt: now } },
-        { new: true }
+        { returnDocument: 'after' }
     ).lean();
     if (!message) throw new NotFoundError('Outreach draft');
 

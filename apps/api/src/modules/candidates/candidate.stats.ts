@@ -49,10 +49,14 @@ export class StageCounts {
 }
 
 /** The database adds these up, so the numbers cost the same however many candidates there are. */
-async function stageRows(jobIds: mongoose.Types.ObjectId[], organizationId?: string) {
+async function stageRows(
+    jobIds: mongoose.Types.ObjectId[],
+    organizationId?: string,
+    extra: Record<string, unknown> = {}
+) {
     const isScored = { $gt: ['$score.value', 0] };
     const rows = await Candidate.aggregate([
-        { $match: { ...organizationFilter(organizationId), jobId: { $in: jobIds } } },
+        { $match: { ...extra, ...organizationFilter(organizationId), jobId: { $in: jobIds } } },
         {
             $group: {
                 _id: { jobId: '$jobId', status: '$status' },
@@ -70,9 +74,13 @@ async function stageRows(jobIds: mongoose.Types.ObjectId[], organizationId?: str
     }));
 }
 
-export async function countStages(jobIds: mongoose.Types.ObjectId[], organizationId?: string) {
+export async function countStages(
+    jobIds: mongoose.Types.ObjectId[],
+    organizationId?: string,
+    extra?: Record<string, unknown>
+) {
     const total = new StageCounts();
-    (await stageRows(jobIds, organizationId)).forEach(row => total.add(row));
+    (await stageRows(jobIds, organizationId, extra)).forEach(row => total.add(row));
     return total;
 }
 

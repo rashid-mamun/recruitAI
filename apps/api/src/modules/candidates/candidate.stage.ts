@@ -8,6 +8,14 @@ import type { CandidateStatus } from '@/types';
 export const BEFORE_SCORED: CandidateStatus[] = ['new', 'sourced'];
 export const BEFORE_CONTACTED: CandidateStatus[] = [...BEFORE_SCORED, 'scored'];
 
+/** Arranging an interview moves anyone who is not yet at that stage. */
+export const BEFORE_SCHEDULING: CandidateStatus[] = [
+    ...BEFORE_CONTACTED,
+    'contacted',
+    'responded',
+    'interested',
+];
+
 /** Stage after a reply is logged. Scheduling and final decisions are never undone by a reply. */
 export function stageAfterReply(
     current: CandidateStatus,

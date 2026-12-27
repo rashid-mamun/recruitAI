@@ -125,7 +125,7 @@ export async function updateReview(
                 reviewedAt: shouldMarkReviewed ? new Date() : (before as any).reviewedAt,
             },
         },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).lean();
 
     await recordAuditLog({

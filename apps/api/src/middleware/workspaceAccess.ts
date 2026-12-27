@@ -40,12 +40,12 @@ const seesOwner = (auth: Auth, ownerType: unknown, ownerId: unknown) => {
 
 /** Everyone in a workspace may use these. */
 const SHARED: Rule[] = [
-    { methods: READ, path: route('/(organizations.*|billing/status)') },
+    { methods: READ, path: route('/(organizations.*|billing/status|integrations|today)') },
     { methods: [...READ, 'POST', 'PATCH', 'DELETE'], path: route('/notifications.*') },
     { methods: ['POST'], path: route('/organizations/invites/accept') },
 ];
 
-const VIEWER_BLOCKED = [route('/candidates/[^/]+/export')];
+const VIEWER_BLOCKED = [route('/candidates/[^/]+/export'), route('/candidates\\.csv')];
 
 /**
  * Interviewers see their own interviews and the people in them, nothing else.

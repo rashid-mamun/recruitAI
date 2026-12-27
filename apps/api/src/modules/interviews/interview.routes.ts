@@ -1,6 +1,9 @@
 import { Router, IRouter } from 'express';
 import * as InterviewController from './interview.controller';
-import { sendInterviewInvite } from '@/modules/communications/communication.controller';
+import {
+    cancelInterview,
+    sendInterviewInvite,
+} from '@/modules/communications/communication.controller';
 
 const router: IRouter = Router();
 /**
@@ -19,5 +22,6 @@ router.post('/:id/transcript', InterviewController.replaceTranscript);
 router.post('/:id/audio', InterviewController.uploadAudio);
 router.post('/:id/analyze', InterviewController.analyzeInterview);
 router.post('/:id/invite', sendInterviewInvite);
+router.post('/:id/cancel', cancelInterview);
 
 export { router as interviewRouter };

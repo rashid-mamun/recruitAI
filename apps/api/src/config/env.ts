@@ -79,6 +79,7 @@ const envSchema = z
         SMTP_PORT: z.coerce.number().default(587),
         SMTP_USER: z.string().optional(),
         SMTP_PASS: z.string().optional(),
+        EMAIL_FROM: z.string().email().optional().or(z.literal('')),
         ALERT_EMAIL_TO: z.string().email().optional().or(z.literal('')),
         ERROR_MONITOR_WEBHOOK: z.string().url().optional(),
         METRICS_TOKEN: z.string().min(24).optional(),

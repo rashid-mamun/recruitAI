@@ -28,11 +28,7 @@ const CandidateSchema = new Schema<ICandidateDocument>(
         phone: { type: String, trim: true, default: '' },
         currentCompany: { type: String, trim: true, default: '' },
         currentTitle: { type: String, trim: true, default: '' },
-        linkedinUrl: {
-            type: String,
-            required: true,
-            trim: true,
-        },
+        linkedinUrl: { type: String, trim: true },
         headline: {
             type: String,
             default: '',
@@ -138,7 +134,15 @@ const CandidateSchema = new Schema<ICandidateDocument>(
     }
 );
 
-CandidateSchema.index({ organizationId: 1, jobId: 1, linkedinUrl: 1 }, { unique: true });
+// Only real links have to be unique. People added by hand may not have one.
+CandidateSchema.index(
+    { organizationId: 1, jobId: 1, linkedinUrl: 1 },
+    {
+        name: 'unique_profile_per_job',
+        unique: true,
+        partialFilterExpression: { linkedinUrl: { $gt: '' } },
+    }
+);
 CandidateSchema.index({ jobId: 1, status: 1 });
 CandidateSchema.index({ organizationId: 1, status: 1, createdAt: -1 });
 CandidateSchema.index({ organizationId: 1, email: 1 }, { sparse: true });

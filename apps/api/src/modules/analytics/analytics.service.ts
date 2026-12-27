@@ -20,18 +20,25 @@ const FUNNEL = [
 ] as const;
 const DECISIONS = ['shortlist', 'hold', 'reject', 'offer', 'hired'];
 
-export async function getAnalytics(organizationId: string, jobId?: string) {
+/** Numbers for the people added, and the interviews and decisions made, between two dates. */
+export async function getAnalytics(
+    organizationId: string,
+    { jobId, from, to }: { jobId?: string; from?: Date; to?: Date } = {}
+) {
     const live = await liveJobIds(organizationId);
     const jobIds = jobId ? live.filter(id => id.toString() === jobId) : live;
     // Aggregations do not convert strings to ids the way queries do.
     const match = {
         organizationId: organizationObjectId(organizationId),
         jobId: { $in: jobIds },
+        ...(from || to
+            ? { createdAt: { ...(from && { $gte: from }), ...(to && { $lte: to }) } }
+            : {}),
     };
 
     const [stages, reach, sources, interviews, scores, decisions, shortlistHours] =
         await Promise.all([
-            countStages(jobIds, organizationId),
+            countStages(jobIds, organizationId, match),
             Promise.all([
                 Candidate.countDocuments({ ...match, contactedAt: { $ne: null } }),
                 Candidate.countDocuments({

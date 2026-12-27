@@ -182,7 +182,7 @@ describe('Candidate privacy', () => {
             Message.create({ ...link, content: 'Hello', role: 'candidate' }),
             EmailDelivery.create({
                 ...link,
-                to: candidate.email,
+                to: 'private@example.com',
                 subject: 'Hi',
                 body: 'Hi',
                 provider: 'preview',

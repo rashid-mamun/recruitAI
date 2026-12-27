@@ -61,7 +61,8 @@ JobSchema.index({ createdAt: -1 });
 JobSchema.index({ title: 'text', description: 'text' });
 
 JobSchema.pre(/^find/, function (this: mongoose.Query<unknown, IJobDocument>) {
-    this.where({ deletedAt: null });
+    // Archived roles stay out of every query that does not ask for them.
+    if (this.getFilter().deletedAt === undefined) this.where({ deletedAt: null });
 });
 
 export const Job = mongoose.model<IJobDocument>('Job', JobSchema);

@@ -28,6 +28,8 @@ import { organizationRouter } from '@/modules/organizations/organization.routes'
 import { publicRouter, publicAdminRouter } from '@/modules/public/public.routes';
 import { decisionRouter } from '@/modules/decisions/decision.routes';
 import { analyticsRouter } from '@/modules/analytics/analytics.routes';
+import { todayRouter } from '@/modules/today/today.routes';
+import { integrationRouter } from '@/modules/integrations/integration.routes';
 import { searchRouter } from '@/modules/search/search.routes';
 import { communicationRouter } from '@/modules/communications/communication.routes';
 import { deliveryWebhook } from '@/modules/communications/communication.controller';
@@ -69,6 +71,8 @@ export function createApp(): Application {
             credentials: true,
         })
     );
+    // Interview recordings are larger than anything else, so sign-in is checked before reading one.
+    app.post('/api/interviews/:id/audio', protect, express.json({ limit: '35mb' }));
     app.use(express.json({ limit: '8mb' }));
     app.use(express.urlencoded({ extended: true, limit: '8mb' }));
 
@@ -156,6 +160,8 @@ export function createApp(): Application {
     app.use('/api/jobs/:jobId', decisionRouter);
     app.use('/api', analyticsRouter);
     app.use('/api', searchRouter);
+    app.use('/api', todayRouter);
+    app.use('/api', integrationRouter);
     app.use('/api', communicationRouter);
     app.use('/api', notificationRouter);
     app.use('/api', organizationRouter);

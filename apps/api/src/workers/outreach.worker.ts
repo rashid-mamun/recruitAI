@@ -103,7 +103,7 @@ export function startOutreachWorker(): Worker {
                         source: usedFallback ? 'fallback' : 'ai',
                     },
                 },
-                { upsert: true, new: true, setDefaultsOnInsert: true }
+                { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
             );
 
             await Candidate.updateOne(

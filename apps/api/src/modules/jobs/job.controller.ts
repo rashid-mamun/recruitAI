@@ -39,6 +39,12 @@ export const deleteJob = asyncHandler(async (req: Request, res: Response) => {
 /**
  * GET /api/jobs/:id/stats — pipeline funnel counts
  */
+export const restoreJob = asyncHandler(async (req: Request, res: Response) => {
+    const job = await JobService.restoreJob(req.params.id, getAuthUser(req).organizationId);
+    await auditJob(req, 'job.restored', req.params.id, job);
+    res.json({ success: true, data: job });
+});
+
 export const getJobStats = asyncHandler(async (req: Request, res: Response) => {
     const stats = await JobService.getJobStats(req.params.id, getAuthUser(req).organizationId);
     res.json({ success: true, data: stats });

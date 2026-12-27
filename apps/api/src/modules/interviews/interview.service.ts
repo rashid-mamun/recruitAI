@@ -6,7 +6,10 @@ import { Candidate } from '@/modules/candidates/candidate.model';
 import { Job } from '@/modules/jobs/job.model';
 import { createTask } from '@/modules/tasks/task.service';
 import { interviewAnalysisQueue } from '@/queues';
-import { NotFoundError } from '@/middleware/errorHandler';
+import { ConflictError, NotFoundError, ValidationError } from '@/middleware/errorHandler';
+import { Membership } from '@/modules/organizations/membership.model';
+import { BEFORE_SCHEDULING } from '@/modules/candidates/candidate.stage';
+import { withPeople } from './interview.people';
 import { organizationFilter, organizationObjectId } from '@/utils/tenant';
 import { deleteStoredFiles } from '@/modules/files/file.service';
 import { Task } from '@/modules/tasks/task.model';
@@ -36,14 +39,18 @@ export async function createInterview(
     if ((candidate as any).jobId.toString() !== dto.jobId) {
         throw new NotFoundError('Candidate for this job');
     }
+    await assertInterviewers(dto.interviewerIds, organizationId);
 
     const interview = await Interview.create({
         ...dto,
         organizationId: organizationObjectId(organizationId) ?? null,
         jobId: new mongoose.Types.ObjectId(dto.jobId),
         candidateId: new mongoose.Types.ObjectId(dto.candidateId),
-        status: dto.transcriptText ? 'completed' : dto.status,
+        status: dto.transcriptText
+            ? 'completed'
+            : (dto.status ?? (dto.scheduledAt ? 'scheduled' : 'draft')),
     });
+    if (interview.status === 'scheduled') await markScheduling(dto.candidateId);
 
     if (dto.transcriptText?.trim()) {
         await replaceTranscript(
@@ -62,7 +69,7 @@ export async function listInterviews(
     access?: { userId?: string; role?: string }
 ): Promise<PaginatedResponse<IInterview>> {
     await recoverStaleAnalysis(organizationId);
-    const { page, limit, jobId, candidateId, status, sort } = query;
+    const { page, limit, jobId, candidateId, status, when, sort } = query;
 
     const filter: Record<string, unknown> = { ...organizationFilter(organizationId) };
     if (access?.role === 'interviewer') filter.interviewerIds = access.userId;
@@ -70,12 +77,29 @@ export async function listInterviews(
     if (candidateId) filter.candidateId = new mongoose.Types.ObjectId(candidateId);
     if (status) filter.status = status;
 
-    const sortField = sort.startsWith('-') ? sort.slice(1) : sort;
-    const sortDir: 1 | -1 = sort.startsWith('-') ? -1 : 1;
+    // An interview that started within the last few hours may still be going on.
+    const recently = new Date(Date.now() - 6 * 60 * 60 * 1000);
+    if (when === 'upcoming') {
+        filter.scheduledAt = { $gte: recently };
+        filter.status = status ?? 'scheduled';
+    }
+    if (when === 'past') {
+        filter.$or = [
+            { scheduledAt: { $lt: recently } },
+            { status: { $nin: ['draft', 'scheduled'] } },
+        ];
+    }
+    if (when === 'unscheduled') Object.assign(filter, { scheduledAt: null, status: 'draft' });
+
+    const order = when === 'upcoming' ? 'scheduledAt' : when === 'past' ? '-scheduledAt' : sort;
+    const sortField = order.startsWith('-') ? order.slice(1) : order;
+    const sortDir: 1 | -1 = order.startsWith('-') ? -1 : 1;
 
     const [interviews, total] = await Promise.all([
         Interview.find(filter)
-            .sort({ [sortField]: sortDir })
+            // Transcripts are long, and the list does not show them.
+            .select('-transcriptText')
+            .sort({ [sortField]: sortDir, _id: -1 })
             .skip((page - 1) * limit)
             .limit(limit)
             .lean(),
@@ -83,7 +107,7 @@ export async function listInterviews(
     ]);
 
     return {
-        data: interviews as unknown as IInterview[],
+        data: (await withPeople(interviews, organizationId!)) as unknown as IInterview[],
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
 }
@@ -103,13 +127,14 @@ export async function getInterviewById(
     }).lean();
     if (!interview) throw new NotFoundError('Interview');
 
-    const [segments, analysis] = await Promise.all([
+    const [[detailed], segments, analysis] = await Promise.all([
+        withPeople([interview], organizationId!),
         TranscriptSegment.find({ interviewId: interview._id }).sort({ createdAt: 1 }).lean(),
         InterviewAnalysis.findOne({ interviewId: interview._id }).sort({ createdAt: -1 }).lean(),
     ]);
 
     return {
-        interview: interview as unknown as IInterview,
+        interview: detailed as unknown as IInterview,
         transcriptSegments: segments as unknown as ITranscriptSegment[],
         analysis: (analysis as unknown as IInterviewAnalysis) ?? null,
     };
@@ -145,13 +170,72 @@ export async function updateInterview(
     dto: UpdateInterviewDto,
     organizationId?: string
 ): Promise<IInterview> {
-    const interview = await Interview.findOneAndUpdate(
-        { _id: id, ...organizationFilter(organizationId) },
-        { $set: dto },
-        { new: true, runValidators: true }
-    ).lean();
+    const interview = await Interview.findOne({ _id: id, ...organizationFilter(organizationId) });
     if (!interview) throw new NotFoundError('Interview');
-    return interview as unknown as IInterview;
+    if (dto.interviewerIds) await assertInterviewers(dto.interviewerIds, organizationId);
+
+    interview.set(dto);
+    const detailsChanged = ['scheduledAt', 'durationMinutes', 'location', 'title'].some(field =>
+        interview.isModified(field)
+    );
+    if (detailsChanged && interview.inviteSentAt) interview.inviteOutdated = true;
+    if (!dto.status && interview.status === 'draft' && interview.scheduledAt) {
+        interview.status = 'scheduled';
+    }
+    const newlyScheduled = interview.isModified('status') && interview.status === 'scheduled';
+    await interview.save();
+    if (newlyScheduled) await markScheduling(interview.candidateId.toString());
+    return (await getInterviewById(id, organizationId)).interview;
+}
+
+async function assertInterviewers(userIds: string[], organizationId?: string) {
+    if (userIds.length === 0) return;
+    const members = await Membership.distinct('userId', {
+        ...organizationFilter(organizationId),
+        userId: { $in: userIds },
+        status: 'active',
+    });
+    if (members.length !== new Set(userIds).size) {
+        throw new ValidationError('An interviewer is not an active member of this workspace.');
+    }
+}
+
+async function markScheduling(candidateId: string) {
+    await Candidate.updateOne(
+        { _id: candidateId, status: { $in: BEFORE_SCHEDULING } },
+        { $set: { status: 'scheduling', lastActivityAt: new Date() } }
+    );
+}
+
+/** Other interviews that overlap this one for the same candidate or interviewer. */
+export async function findClashes(interview: IInterview, organizationId?: string) {
+    if (!interview.scheduledAt || interview.status !== 'scheduled') return [];
+    const start = new Date(interview.scheduledAt).getTime();
+    const end = start + (interview.durationMinutes || 60) * 60_000;
+    const nearby = await Interview.find({
+        ...organizationFilter(organizationId),
+        _id: { $ne: interview._id },
+        status: 'scheduled',
+        // 600 minutes is the longest interview allowed.
+        scheduledAt: { $gt: new Date(start - 600 * 60_000), $lt: new Date(end) },
+        $or: [
+            { candidateId: interview.candidateId },
+            { interviewerIds: { $in: interview.interviewerIds ?? [] } },
+        ],
+    }).lean();
+    const overlapping = nearby.filter(
+        other =>
+            new Date(other.scheduledAt!).getTime() + (other.durationMinutes || 60) * 60_000 > start
+    );
+    return (await withPeople(overlapping, organizationId!)).map(other => ({
+        _id: other._id,
+        title: other.title,
+        candidateName: other.candidateName,
+        scheduledAt: other.scheduledAt,
+        interviewers: other.interviewers
+            .filter(person => interview.interviewerIds?.includes(person.id))
+            .map(person => person.name),
+    }));
 }
 
 export async function deleteInterview(id: string, organizationId?: string): Promise<void> {
@@ -216,6 +300,12 @@ export async function queueInterviewAnalysis(
         ...organizationFilter(organizationId),
     }).lean();
     if (!interview) throw new NotFoundError('Interview');
+    if (!interview.transcriptText?.trim()) {
+        throw new ValidationError('Add a transcript or notes before starting the analysis.');
+    }
+    if (interview.status === 'analyzing') {
+        throw new ConflictError('This interview is already being analysed.');
+    }
 
     const task = await createTask({
         type: 'interview_analysis',

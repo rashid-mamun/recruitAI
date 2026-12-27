@@ -1,4 +1,3 @@
-import os from 'os';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose from 'mongoose';
 
@@ -36,6 +35,7 @@ jest.mock('@/services/email.service', () => ({
     sendPublicLeadEmail: jest.fn(),
     isEmailDeliveryConfigured: jest.fn(() => false),
     sendPasswordResetEmail: jest.fn(),
+    sendInviteEmail: jest.fn().mockResolvedValue(false),
     sendTransactionalEmail: jest.fn().mockResolvedValue({ provider: 'preview' }),
 }));
 
@@ -44,8 +44,7 @@ let mongoServer: MongoMemoryServer;
 beforeAll(async () => {
     mongoServer = await MongoMemoryServer.create();
     const uri = mongoServer.getUri();
-    // The MongoDB driver loads `os` with a dynamic import, which Jest cannot run.
-    await mongoose.connect(uri, { runtimeAdapters: { os } } as mongoose.ConnectOptions);
+    await mongoose.connect(uri);
 });
 
 afterAll(async () => {

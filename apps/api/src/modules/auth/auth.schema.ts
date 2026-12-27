@@ -11,6 +11,7 @@ export const registerSchema = z
             .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
             .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
         role: z.literal('recruiter').optional(),
+        inviteToken: z.string().min(20).max(200).optional(),
     })
     .strict();
 

@@ -22,7 +22,7 @@ export async function markRead(organizationId: string, userId: string, id: strin
     return Notification.findOneAndUpdate(
         { _id: id, organizationId, $or: [{ recipientUserId: userId }, { recipientUserId: null }] },
         { $set: { read: true, readAt: new Date() } },
-        { new: true }
+        { returnDocument: 'after' }
     ).lean();
 }
 export async function markAllRead(organizationId: string, userId: string) {
