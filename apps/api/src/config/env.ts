@@ -63,7 +63,12 @@ const envSchema = z
         ),
 
         SERPER_API_KEY: z.string().optional(),
-        SOURCING_PROVIDER: z.enum(['serper', 'puppeteer', 'mock', 'duckduckgo']).default('mock'),
+        // Left empty: Serper when it has a key, sample people in development, and
+        // "not set up" in production, so sample people never look like real ones.
+        SOURCING_PROVIDER: z.preprocess(
+            value => (value === '' ? undefined : value),
+            z.enum(['serper', 'puppeteer', 'mock', 'duckduckgo']).optional()
+        ),
 
         FRONTEND_URL: z.string().default('http://localhost:5173'),
         FRONTEND_URLS: z.string().optional(),

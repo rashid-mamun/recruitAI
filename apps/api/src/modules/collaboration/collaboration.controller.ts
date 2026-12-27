@@ -17,7 +17,8 @@ export const listComments = asyncHandler(async (req: Request, res: Response) => 
     const comments = await CollaborationService.listComments(
         params.resourceType,
         params.resourceId,
-        getAuthUser(req).organizationId!
+        getAuthUser(req).organizationId!,
+        getAuthUser(req).userId
     );
     res.json({ success: true, data: comments });
 });

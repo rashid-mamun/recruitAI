@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
+import { recordAuditLog } from '@/modules/audit/audit.service';
 import * as OrganizationService from './organization.service';
 import { handleStripeWebhook } from './billing.service';
 import {
@@ -34,6 +35,13 @@ export const inviteMember = asyncHandler(async (req: Request, res: Response) => 
     const organizationId = (req as any).user?.organizationId;
     const dto = inviteMemberSchema.parse(req.body);
     const invite = await OrganizationService.inviteMember(userId, organizationId, dto);
+    await recordAuditLog({
+        req,
+        action: 'member.invited',
+        resourceType: 'member',
+        resourceId: String(invite._id),
+        after: { email: dto.email, role: dto.role },
+    });
     res.status(201).json({ success: true, data: invite });
 });
 
@@ -41,6 +49,14 @@ export const acceptInvite = asyncHandler(async (req: Request, res: Response) => 
     const userId = (req as any).user?.userId || (req as any).user?.id;
     const dto = acceptInviteSchema.parse(req.body);
     const membership = await OrganizationService.acceptInvite(dto.token, userId);
+    await recordAuditLog({
+        req,
+        organizationId: String(membership.organizationId),
+        action: 'member.joined',
+        resourceType: 'member',
+        resourceId: String(membership._id),
+        after: { role: membership.role },
+    });
     res.json({ success: true, data: membership });
 });
 
@@ -48,12 +64,20 @@ export const updateMember = asyncHandler(async (req: Request, res: Response) => 
     const userId = (req as any).user?.userId || (req as any).user?.id;
     const organizationId = (req as any).user?.organizationId;
     const dto = updateMemberSchema.parse(req.body);
-    const membership = await OrganizationService.updateMember(
+    const { before, membership } = await OrganizationService.updateMember(
         userId,
         organizationId,
         req.params.membershipId,
         dto
     );
+    await recordAuditLog({
+        req,
+        action: 'member.updated',
+        resourceType: 'member',
+        resourceId: req.params.membershipId,
+        before,
+        after: { role: membership.role, status: membership.status },
+    });
     res.json({ success: true, data: membership });
 });
 
@@ -66,6 +90,12 @@ export const createBillingCheckout = asyncHandler(async (req: Request, res: Resp
         organizationId,
         dto.plan
     );
+    await recordAuditLog({
+        req,
+        action: checkout.mode === 'manual' ? 'billing.plan_changed' : 'billing.checkout_started',
+        resourceType: 'billing',
+        after: { plan: dto.plan },
+    });
     res.status(201).json({ success: true, data: checkout });
 });
 

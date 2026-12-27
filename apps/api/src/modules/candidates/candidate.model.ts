@@ -143,7 +143,8 @@ CandidateSchema.index({ jobId: 1, status: 1 });
 CandidateSchema.index({ organizationId: 1, status: 1, createdAt: -1 });
 CandidateSchema.index({ organizationId: 1, email: 1 }, { sparse: true });
 CandidateSchema.index({ organizationId: 1, name: 1, currentCompany: 1, currentTitle: 1 });
-CandidateSchema.index({ 'score.value': -1 });
+CandidateSchema.index({ organizationId: 1, 'score.value': -1 });
+CandidateSchema.index({ organizationId: 1, jobId: 1, 'score.value': -1 });
 CandidateSchema.index({ createdAt: -1 });
 
 export const Candidate = mongoose.model<ICandidateDocument>('Candidate', CandidateSchema);

@@ -2,9 +2,10 @@ import mongoose from 'mongoose';
 import { Candidate } from './candidate.model';
 import { Message } from './message.model';
 import { Job } from '@/modules/jobs/job.model';
+import { liveJobIds } from './candidate.stats';
 import { scoringQueue, outreachQueue } from '@/queues';
 import { createTask } from '@/modules/tasks/task.service';
-import { cacheGet, cacheSet, cacheDel, CacheKeys, CacheTTL } from '@/config/redis';
+import { cacheGet, cacheDel, CacheKeys } from '@/config/redis';
 import { smartAiRetry } from '@/utils/smartRetry';
 import { AiFactory } from '@/services/ai/ai.factory';
 import { groqProvider } from '@/services/ai/providers/groq.provider';
@@ -12,13 +13,11 @@ import { env } from '@/config/env';
 import { logger } from '@/config/logger';
 import { ConflictError, NotFoundError, ValidationError } from '@/middleware/errorHandler';
 import { organizationFilter } from '@/utils/tenant';
-import { Interview } from '@/modules/interviews/interview.model';
-import { Evaluation } from '@/modules/evaluations/evaluation.model';
-import { CandidateReport } from '@/modules/reports/candidate-report.model';
-import { Comment } from '@/modules/collaboration/comment.model';
-import { Review } from '@/modules/collaboration/review.model';
-import { FileAsset } from '@/modules/files/file-asset.model';
-import { getStorageProvider } from '@/modules/files/storage.provider';
+import {
+    deleteCandidateRecords,
+    exportCandidateRecords,
+    moveCandidateRecords,
+} from './candidate.records';
 import { BEFORE_CONTACTED, stageAfterReply } from './candidate.stage';
 import { classifyReplyLocally } from './reply-intent';
 import type {
@@ -43,13 +42,6 @@ export async function listCandidates(
         ...organizationFilter(organizationId),
     });
     if (!jobExists) throw new NotFoundError('Job');
-
-    const tenantId = organizationId ?? 'missing';
-    const cacheKey = CacheKeys.candidates(tenantId, jobId, page);
-    if (!status && !stage && sort === '-createdAt') {
-        const cached = await cacheGet<PaginatedResponse<ICandidate>>(cacheKey);
-        if (cached) return cached;
-    }
 
     const filter: Record<string, unknown> = {
         ...organizationFilter(organizationId),
@@ -83,10 +75,6 @@ export async function listCandidates(
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
 
-    if (!status && !stage && sort === '-createdAt') {
-        await cacheSet(cacheKey, result, CacheTTL.CANDIDATES);
-    }
-
     return result;
 }
 
@@ -101,7 +89,10 @@ export async function listAllCandidates(
 
     const filter: Record<string, unknown> = { ...organizationFilter(organizationId) };
 
-    if (jobId) filter.jobId = new mongoose.Types.ObjectId(jobId);
+    // Candidates of a deleted role stay stored but leave the lists.
+    filter.jobId = jobId
+        ? new mongoose.Types.ObjectId(jobId)
+        : { $in: await liveJobIds(organizationId) };
     if (status) {
         const statuses = status
             .split(',')
@@ -121,8 +112,9 @@ export async function listAllCandidates(
     }
     if (search) {
         filter.$or = [
-            { name: { $regex: search, $options: 'i' } },
-            { headline: { $regex: search, $options: 'i' } },
+            { name: { $regex: escapeRegex(search), $options: 'i' } },
+            { headline: { $regex: escapeRegex(search), $options: 'i' } },
+            { email: { $regex: escapeRegex(search), $options: 'i' } },
         ];
     }
 
@@ -181,16 +173,11 @@ export async function updateCandidateById(
 ): Promise<ICandidate> {
     const candidate = await Candidate.findOneAndUpdate(
         { _id: id, ...organizationFilter(organizationId) },
-        { $set: dto },
+        { $set: { ...dto, ...(dto.status === 'hired' ? { hiredAt: new Date() } : {}) } },
         { new: true, runValidators: true }
     ).lean();
 
     if (!candidate) throw new NotFoundError('Candidate');
-
-    // Invalidate candidate list caches
-    await cacheDel(
-        CacheKeys.candidates(organizationId ?? 'missing', (candidate as any).jobId.toString(), 1)
-    );
 
     return candidate as unknown as ICandidate;
 }
@@ -262,44 +249,7 @@ export async function mergeCandidates(
         { new: true, runValidators: true }
     ).lean();
 
-    const primaryEvaluationExists = await Evaluation.exists({
-        candidateId: primaryCandidateId,
-        organizationId,
-    });
-    const evaluationMove = primaryEvaluationExists
-        ? Evaluation.deleteMany({ candidateId: duplicateCandidateId, organizationId })
-        : Evaluation.updateMany(
-              { candidateId: duplicateCandidateId, organizationId },
-              { candidateId: primaryCandidateId }
-          );
-
-    await Promise.all([
-        Interview.updateMany(
-            { candidateId: duplicateCandidateId, organizationId },
-            { candidateId: primaryCandidateId }
-        ),
-        evaluationMove,
-        CandidateReport.updateMany(
-            { candidateId: duplicateCandidateId, organizationId },
-            { candidateId: primaryCandidateId }
-        ),
-        Message.updateMany(
-            { candidateId: duplicateCandidateId },
-            { candidateId: primaryCandidateId }
-        ),
-        FileAsset.updateMany(
-            { ownerType: 'candidate', ownerId: duplicateCandidateId, organizationId },
-            { ownerId: primaryCandidateId }
-        ),
-        Comment.updateMany(
-            { resourceType: 'candidate', resourceId: duplicateCandidateId, organizationId },
-            { resourceId: primaryCandidateId }
-        ),
-        Review.updateMany(
-            { resourceType: 'candidate', resourceId: duplicateCandidateId, organizationId },
-            { resourceId: primaryCandidateId }
-        ),
-    ]);
+    await moveCandidateRecords(duplicateCandidateId, primaryCandidateId, organizationId);
     await Candidate.deleteOne({ _id: duplicateCandidateId, organizationId });
     return merged as unknown as ICandidate;
 }
@@ -307,34 +257,10 @@ export async function mergeCandidates(
 export async function exportCandidateData(candidateId: string, organizationId: string) {
     const candidate = await Candidate.findOne({ _id: candidateId, organizationId }).lean();
     if (!candidate) throw new NotFoundError('Candidate');
-    const [messages, interviews, evaluations, reports, files, comments, reviews] =
-        await Promise.all([
-            Message.find({ candidateId }).lean(),
-            Interview.find({ candidateId, organizationId }).lean(),
-            Evaluation.find({ candidateId, organizationId }).lean(),
-            CandidateReport.find({ candidateId, organizationId }).lean(),
-            FileAsset.find({ ownerType: 'candidate', ownerId: candidateId, organizationId }).lean(),
-            Comment.find({
-                resourceType: 'candidate',
-                resourceId: candidateId,
-                organizationId,
-            }).lean(),
-            Review.find({
-                resourceType: 'candidate',
-                resourceId: candidateId,
-                organizationId,
-            }).lean(),
-        ]);
     return {
         exportedAt: new Date(),
         candidate,
-        messages,
-        interviews,
-        evaluations,
-        reports,
-        files,
-        comments,
-        reviews,
+        ...(await exportCandidateRecords(candidateId, organizationId)),
     };
 }
 
@@ -344,33 +270,8 @@ export async function deleteCandidateData(
 ): Promise<void> {
     const candidate = await Candidate.findOne({ _id: candidateId, organizationId }).lean();
     if (!candidate) throw new NotFoundError('Candidate');
-    const fileAssets = await FileAsset.find({
-        ownerType: 'candidate',
-        ownerId: candidateId,
-        organizationId,
-    }).lean();
-    await Promise.all(
-        fileAssets.map(asset =>
-            getStorageProvider(asset.storageProvider)
-                .delete(asset.storageKey)
-                .catch(error => {
-                    logger.warn('Unable to delete candidate storage object', {
-                        candidateId,
-                        storageKey: asset.storageKey,
-                        error: error instanceof Error ? error.message : String(error),
-                    });
-                })
-        )
-    );
-    await Promise.all([
-        Message.deleteMany({ candidateId }),
-        Interview.deleteMany({ candidateId, organizationId }),
-        Evaluation.deleteMany({ candidateId, organizationId }),
-        CandidateReport.deleteMany({ candidateId, organizationId }),
-        FileAsset.deleteMany({ ownerType: 'candidate', ownerId: candidateId, organizationId }),
-        Comment.deleteMany({ resourceType: 'candidate', resourceId: candidateId, organizationId }),
-        Review.deleteMany({ resourceType: 'candidate', resourceId: candidateId, organizationId }),
-    ]);
+    await deleteCandidateRecords(candidateId, organizationId);
+    await cacheDel(CacheKeys.score(candidateId, candidate.jobId.toString()));
     await Candidate.deleteOne({ _id: candidateId, organizationId });
 }
 
@@ -422,10 +323,6 @@ export async function scoreCandidate(
         { jobId: task._id.toString() }
     );
 
-    await cacheDel(
-        CacheKeys.candidates(organizationId ?? 'missing', (candidate as any).jobId.toString(), 1)
-    );
-
     return { taskId: task._id.toString(), status: 'queued' };
 }
 
@@ -456,6 +353,9 @@ export async function sendOutreach(
     if (!job) throw new NotFoundError('Job');
     if (job.status !== 'active') {
         throw new ConflictError('Resume this role before sending candidate outreach.');
+    }
+    if ((candidate as any).consentStatus === 'withdrawn') {
+        throw new ConflictError('This candidate withdrew consent and cannot be contacted.');
     }
     if (!BEFORE_CONTACTED.includes((candidate as any).status)) {
         throw new ConflictError('This candidate has already been contacted.');
@@ -615,9 +515,6 @@ export async function markMessageSent(
     await Candidate.updateOne(
         { _id: candidateId, status: { $in: BEFORE_CONTACTED } },
         { $set: { status: 'contacted' } }
-    );
-    await cacheDel(
-        CacheKeys.candidates(organizationId ?? 'missing', (candidate as any).jobId.toString(), 1)
     );
     return message;
 }

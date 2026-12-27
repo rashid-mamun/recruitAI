@@ -12,7 +12,7 @@ describe('Auth Routes (Integration)', () => {
         name: 'Integration Test User',
         email: 'test@example.com',
         password: 'Password123!',
-        role: 'recruiter',
+        role: 'recruiter' as const,
     };
 
     describe('POST /api/auth/register', () => {

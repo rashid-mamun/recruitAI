@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
+import { recordAuditLog } from '@/modules/audit/audit.service';
 import * as InterviewService from './interview.service';
 import {
     createInterviewSchema,
@@ -48,6 +49,12 @@ export const updateInterview = asyncHandler(async (req: Request, res: Response) 
 
 export const deleteInterview = asyncHandler(async (req: Request, res: Response) => {
     await InterviewService.deleteInterview(req.params.id, getAuthUser(req).organizationId);
+    await recordAuditLog({
+        req,
+        action: 'interview.deleted',
+        resourceType: 'interview',
+        resourceId: req.params.id,
+    });
     res.status(204).send();
 });
 

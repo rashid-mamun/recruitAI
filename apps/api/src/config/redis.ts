@@ -62,8 +62,6 @@ export async function cacheDelPattern(pattern: string): Promise<void> {
 export const CacheKeys = {
     score: (candidateId: string, jobId: string) => `score:${candidateId}:${jobId}`,
     job: (organizationId: string, jobId: string) => `org:${organizationId}:job:${jobId}`,
-    candidates: (organizationId: string, jobId: string, page: number) =>
-        `org:${organizationId}:candidates:${jobId}:page:${page}`,
     queueStats: () => `queue-stats`,
     intent: (msgHash: string) => `intent:${msgHash}`,
 };

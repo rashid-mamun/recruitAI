@@ -3,6 +3,7 @@ import { Candidate } from '@/modules/candidates/candidate.model';
 import { Interview } from '@/modules/interviews/interview.model';
 import { Evaluation } from '@/modules/evaluations/evaluation.model';
 import { CandidateReport } from '@/modules/reports/candidate-report.model';
+import { User } from '@/modules/auth/user.model';
 import { NotFoundError } from '@/middleware/errorHandler';
 import { recordAuditLog } from '@/modules/audit/audit.service';
 import { Comment } from './comment.model';
@@ -15,10 +16,16 @@ import { getAuthUser, organizationObjectId } from '@/utils/tenant';
 export async function listComments(
     resourceType: CollaborationResourceType,
     resourceId: string,
-    organizationId: string
+    organizationId: string,
+    userId?: string
 ): Promise<IComment[]> {
     await ensureResourceExists(resourceType, resourceId, organizationId);
-    return (await Comment.find({ resourceType, resourceId, organizationId })
+    return (await Comment.find({
+        resourceType,
+        resourceId,
+        organizationId,
+        $or: [{ visibility: { $ne: 'private' } }, { createdBy: userId ?? 'nobody' }],
+    })
         .sort({ createdAt: -1 })
         .lean()) as unknown as IComment[];
 }
@@ -31,15 +38,15 @@ export async function createComment(
 ): Promise<IComment> {
     const auth = getAuthUser(req);
     await ensureResourceExists(resourceType, resourceId, auth.organizationId!);
-    const user = (req as any).user;
+    const author = await User.findById(auth.userId).select('name').lean();
     const comment = await Comment.create({
         organizationId: organizationObjectId(auth.organizationId),
         resourceType,
         resourceId: new mongoose.Types.ObjectId(resourceId),
         body: dto.body,
         visibility: dto.visibility,
-        createdBy: user?.id ?? null,
-        createdByName: user?.name ?? '',
+        createdBy: auth.userId ?? null,
+        createdByName: author?.name ?? '',
     });
 
     await recordAuditLog({
@@ -47,7 +54,10 @@ export async function createComment(
         action: 'comment.created',
         resourceType,
         resourceId,
-        after: { body: dto.body, visibility: dto.visibility },
+        after: {
+            visibility: dto.visibility,
+            ...(dto.visibility === 'private' ? {} : { body: dto.body }),
+        },
     });
 
     return comment.toJSON() as unknown as IComment;
@@ -72,7 +82,6 @@ export async function createReview(
 ): Promise<IReview> {
     const auth = getAuthUser(req);
     await ensureResourceExists(resourceType, resourceId, auth.organizationId!);
-    const user = (req as any).user;
     const review = await Review.create({
         organizationId: organizationObjectId(auth.organizationId),
         resourceType,
@@ -81,7 +90,7 @@ export async function createReview(
         note: dto.note,
         assignedTo: dto.assignedTo ?? null,
         dueAt: dto.dueAt ?? null,
-        createdBy: user?.id ?? null,
+        createdBy: auth.userId ?? null,
     });
 
     await recordAuditLog({
@@ -100,11 +109,10 @@ export async function updateReview(
     reviewId: string,
     dto: UpdateReviewDto
 ): Promise<IReview> {
-    const organizationId = getAuthUser(req).organizationId!;
+    const { userId, organizationId } = getAuthUser(req);
     const before = await Review.findOne({ _id: reviewId, organizationId }).lean();
     if (!before) throw new NotFoundError('Review');
 
-    const user = (req as any).user;
     const shouldMarkReviewed =
         dto.status && ['approved', 'changes_requested', 'rejected'].includes(dto.status);
 
@@ -113,7 +121,7 @@ export async function updateReview(
         {
             $set: {
                 ...dto,
-                reviewedBy: shouldMarkReviewed ? (user?.id ?? null) : (before as any).reviewedBy,
+                reviewedBy: shouldMarkReviewed ? (userId ?? null) : (before as any).reviewedBy,
                 reviewedAt: shouldMarkReviewed ? new Date() : (before as any).reviewedAt,
             },
         },
@@ -145,7 +153,7 @@ async function ensureResourceExists(
     resourceId: string,
     organizationId: string
 ) {
-    const model =
+    const model: mongoose.Model<any> =
         resourceType === 'candidate'
             ? Candidate
             : resourceType === 'interview'

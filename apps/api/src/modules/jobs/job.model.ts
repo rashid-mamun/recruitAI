@@ -60,9 +60,8 @@ JobSchema.index({ organizationId: 1, status: 1, createdAt: -1 });
 JobSchema.index({ createdAt: -1 });
 JobSchema.index({ title: 'text', description: 'text' });
 
-JobSchema.pre(/^find/, function (this: mongoose.Query<unknown, IJobDocument>, next) {
+JobSchema.pre(/^find/, function (this: mongoose.Query<unknown, IJobDocument>) {
     this.where({ deletedAt: null });
-    next();
 });
 
 export const Job = mongoose.model<IJobDocument>('Job', JobSchema);

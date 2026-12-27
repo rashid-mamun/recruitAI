@@ -1,12 +1,12 @@
 import { Outlet, useLocation, useParams, Link } from 'react-router-dom';
 import { LogOut, Menu, X, Home, Moon, Sun } from 'lucide-react';
-import { useQueryClient, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 
 import CommandPalette, { pushRecentPage } from './CommandPalette';
 import NotificationCenter from './NotificationCenter';
 import { useAuth } from '../contexts/AuthContext';
 import { useEffect, useRef, useState } from 'react';
-import { buildApiUrl, getCandidate, getJob } from '@/services/api';
+import { getCandidate, getJob } from '@/services/api';
 import Sidebar from './Sidebar';
 
 const THEME_KEY = 'recruit-ai-theme';
@@ -15,7 +15,6 @@ export default function Layout() {
     const location = useLocation();
     const params = useParams();
     const { logout, user } = useAuth();
-    const queryClient = useQueryClient();
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [commandOpen, setCommandOpen] = useState(false);
     const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -23,19 +22,6 @@ export default function Layout() {
         document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
     );
     const mainScrollRef = useRef<HTMLElement | null>(null);
-
-    useEffect(() => {
-        const eventSource = new EventSource(buildApiUrl('/api/stream/events'));
-
-        eventSource.onmessage = () => {
-            queryClient.invalidateQueries({ queryKey: ['candidates'] });
-            queryClient.invalidateQueries({ queryKey: ['jobs'] });
-            queryClient.invalidateQueries({ queryKey: ['queue-stats'] });
-            queryClient.invalidateQueries({ queryKey: ['candidate-messages'] });
-        };
-
-        return () => eventSource.close();
-    }, [queryClient]);
 
     // Close mobile menu on route change
     useEffect(() => {

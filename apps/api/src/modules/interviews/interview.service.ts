@@ -8,7 +8,7 @@ import { createTask } from '@/modules/tasks/task.service';
 import { interviewAnalysisQueue } from '@/queues';
 import { NotFoundError } from '@/middleware/errorHandler';
 import { organizationFilter, organizationObjectId } from '@/utils/tenant';
-import { FileAsset } from '@/modules/files/file-asset.model';
+import { deleteStoredFiles } from '@/modules/files/file.service';
 import { Task } from '@/modules/tasks/task.model';
 import type {
     CreateInterviewDto,
@@ -160,10 +160,10 @@ export async function deleteInterview(id: string, organizationId?: string): Prom
         ...organizationFilter(organizationId),
     }).lean();
     if (!interview) throw new NotFoundError('Interview');
+    await deleteStoredFiles({ organizationId, ownerType: 'interview', ownerId: id });
     await Promise.all([
         TranscriptSegment.deleteMany({ interviewId: id }),
         InterviewAnalysis.deleteMany({ interviewId: id }),
-        FileAsset.deleteMany({ organizationId, ownerType: 'interview', ownerId: id }),
     ]);
     await Interview.deleteOne({ _id: id, ...organizationFilter(organizationId) });
 }

@@ -5,6 +5,7 @@ import { sourcingQueue } from '@/queues';
 import { createTask } from '@/modules/tasks/task.service';
 import { Job } from '@/modules/jobs/job.model';
 import { ConflictError, NotFoundError } from '@/middleware/errorHandler';
+import { createSourcingProvider } from '@/modules/sourcing/providers/provider.factory';
 import { getAuthUser, organizationFilter } from '@/utils/tenant';
 
 const router: IRouter = Router({ mergeParams: true });
@@ -46,14 +47,15 @@ router.post(
             _id: jobId,
             ...organizationFilter(getAuthUser(req).organizationId),
         })
-            .select('status')
+            .select('status title requirements')
             .lean();
         if (!job) throw new NotFoundError('Job');
         if (job.status !== 'active') {
             throw new ConflictError('Resume this role before starting background sourcing.');
         }
 
-        const searchQuery = query ?? `${jobId} developer`;
+        createSourcingProvider(); // Says now, not in a failed task, when search is not set up.
+        const searchQuery = query ?? [job.title, ...(job.requirements ?? []).slice(0, 3)].join(' ');
 
         const task = await createTask({
             type: 'sourcing',

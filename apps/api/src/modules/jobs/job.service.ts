@@ -1,7 +1,11 @@
 import mongoose from 'mongoose';
 import { Job } from './job.model';
-import { Candidate } from '@/modules/candidates/candidate.model';
-import { Message } from '@/modules/candidates/message.model';
+import {
+    countReplied,
+    countStages,
+    countStagesByJob,
+    percent,
+} from '@/modules/candidates/candidate.stats';
 import { NotFoundError } from '@/middleware/errorHandler';
 import { organizationFilter, organizationObjectId } from '@/utils/tenant';
 import { cacheGet, cacheSet, cacheDel, cacheDelPattern, CacheKeys, CacheTTL } from '@/config/redis';
@@ -36,60 +40,23 @@ export async function listJobs(query: JobQueryDto, organizationId?: string) {
         Job.countDocuments(filter),
     ]);
 
-    const jobIds = jobs.map(job => job._id);
-
-    const candidates = await Candidate.find({
-        ...organizationFilter(organizationId),
-        jobId: { $in: jobIds },
-    }).lean();
-
-    const candidatesByJob = candidates.reduce(
-        (acc, c) => {
-            const jId = (c as any).jobId.toString();
-            if (!acc[jId]) acc[jId] = [];
-            acc[jId].push(c);
-            return acc;
-        },
-        {} as Record<string, any[]>
+    const stagesByJob = await countStagesByJob(
+        jobs.map(job => job._id as mongoose.Types.ObjectId),
+        organizationId
     );
-
     const data = jobs.map(job => {
-        const jId = job._id.toString();
-        const cands = candidatesByJob[jId] || [];
-
-        const sourced = cands.length;
-        const scored = cands.filter(c => c.score?.value > 0).length;
-        const contacted = cands.filter(c =>
-            [
-                'contacted',
-                'responded',
-                'interested',
-                'scheduling',
-                'not_interested',
-                'hired',
-            ].includes(c.status)
-        ).length;
-        const interested = cands.filter(c => c.status === 'interested').length;
-        const hired = cands.filter(c => c.status === 'hired').length;
-
-        const scores = cands.filter(c => c.score?.value > 0).map(c => c.score.value);
-        const avgScore =
-            scores.length > 0
-                ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-                : null;
-        const topScore = scores.length > 0 ? Math.max(...scores) : null;
-
+        const stages = stagesByJob.get(job._id.toString())!;
         return {
             ...job,
-            candidateCount: sourced,
+            candidateCount: stages.total,
             stats: {
-                new: cands.filter(c => c.status === 'new' || c.status === 'sourced').length,
-                scored,
-                contacted,
-                interested,
-                hired,
-                topScore,
-                avgScore,
+                new: stages.in('new', 'sourced'),
+                scored: stages.scored,
+                contacted: stages.contacted,
+                interested: stages.in('interested'),
+                hired: stages.in('hired'),
+                topScore: stages.topScore,
+                avgScore: stages.avgScore,
             },
         };
     }) as unknown as IJob[];
@@ -151,56 +118,29 @@ export async function getJobStats(jobId: string, organizationId?: string) {
     const job = await Job.findOne({ _id: jobId, ...organizationFilter(organizationId) }).lean();
     if (!job) throw new NotFoundError('Job');
 
-    const [candidates, messages] = await Promise.all([
-        Candidate.find({
-            ...organizationFilter(organizationId),
-            jobId: new mongoose.Types.ObjectId(jobId),
-        }).lean(),
-        Message.find({ jobId: new mongoose.Types.ObjectId(jobId), role: 'candidate' })
-            .select('candidateId')
-            .lean(),
+    const jobIds = [new mongoose.Types.ObjectId(jobId)];
+    const [stages, responded] = await Promise.all([
+        countStages(jobIds, organizationId),
+        countReplied(jobIds),
     ]);
-
-    const total = candidates.length;
-    const scored = candidates.filter(c => (c as any).score?.value > 0).length;
-    const contacted = candidates.filter(c =>
-        ['contacted', 'responded', 'interested', 'scheduling', 'not_interested', 'hired'].includes(
-            (c as any).status
-        )
-    ).length;
-    // Funnel stages are cumulative. A hired candidate necessarily passed through
-    // interested/scheduling, so keeping only the current status makes impossible
-    // funnels such as "0 interested → 1 hired".
-    const interested = candidates.filter(c =>
-        ['interested', 'scheduling', 'hired'].includes((c as any).status)
-    ).length;
-    const not_interested = candidates.filter(c => (c as any).status === 'not_interested').length;
-    const hired = candidates.filter(c => (c as any).status === 'hired').length;
-
-    const respondedIds = new Set(messages.map(m => (m as any).candidateId.toString()));
-    const responded = respondedIds.size;
-    const neutral = Math.max(0, responded - interested - not_interested);
-
-    const scores = candidates
-        .filter(c => (c as any).score?.value > 0)
-        .map(c => (c as any).score.value);
-    const topScore = scores.length > 0 ? Math.max(...scores) : null;
-    const avgScore =
-        scores.length > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+    // Cumulative: a hired candidate passed through interested and scheduling, so
+    // counting only the current stage would give funnels like "0 interested, 1 hired".
+    const interested = stages.in('interested', 'scheduling', 'hired');
+    const notInterested = stages.in('not_interested');
 
     return {
-        sourced: total,
-        scored,
-        contacted,
+        sourced: stages.total,
+        scored: stages.scored,
+        contacted: stages.contacted,
         responded,
         interested,
-        not_interested,
-        neutral,
-        hired,
-        responseRate: contacted > 0 ? Math.round((responded / contacted) * 100) : null,
-        interestRate: responded > 0 ? Math.round((interested / responded) * 100) : null,
-        avgScore,
-        topScore,
+        not_interested: notInterested,
+        neutral: Math.max(0, responded - interested - notInterested),
+        hired: stages.in('hired'),
+        responseRate: percent(responded, stages.contacted),
+        interestRate: percent(Math.min(interested, responded), responded),
+        avgScore: stages.avgScore,
+        topScore: stages.topScore,
     };
 }
 

@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { asyncHandler, AppError } from '@/middleware/errorHandler';
 import { getAuthUser } from '@/utils/tenant';
+import { secretsMatch } from '@/utils/secrets';
 import { env } from '@/config/env';
 import { recordAuditLog } from '@/modules/audit/audit.service';
 import { deliveryEventSchema, sendEmailSchema, templateSchema } from './communication.schema';
@@ -62,7 +63,7 @@ export const listDeliveries = asyncHandler(async (req: Request, res: Response) =
     });
 });
 export const deliveryWebhook = asyncHandler(async (req: Request, res: Response) => {
-    if (!env.EMAIL_WEBHOOK_SECRET || req.headers['x-webhook-secret'] !== env.EMAIL_WEBHOOK_SECRET) {
+    if (!secretsMatch(req.headers['x-webhook-secret'], env.EMAIL_WEBHOOK_SECRET)) {
         throw new AppError('Invalid webhook signature', 401, 'INVALID_WEBHOOK_SIGNATURE');
     }
     const dto = deliveryEventSchema.parse(req.body);

@@ -10,7 +10,7 @@ import type { IOrganization, IMembership, OrganizationPlan } from '@/types';
 import type { InviteMemberDto, UpdateMemberDto } from './organization.schema';
 
 export async function createDefaultOrganizationForUser(user: {
-    _id: unknown;
+    _id: mongoose.Types.ObjectId | string;
     name: string;
     email: string;
     role?: string;
@@ -128,7 +128,7 @@ export async function updateMember(
     organizationId: string,
     membershipId: string,
     dto: UpdateMemberDto
-): Promise<IMembership> {
+): Promise<{ before: { role: string; status: string }; membership: IMembership }> {
     const actor = await requireManageAccess(userId, organizationId, true);
     const membership = await Membership.findOne({ _id: membershipId, organizationId });
     if (!membership) throw new NotFoundError('Membership');
@@ -159,10 +159,11 @@ export async function updateMember(
     if (membership.role === 'owner' && dto.status === 'disabled') {
         throw new AppError('Owner membership cannot be disabled', 400, 'OWNER_REQUIRED');
     }
+    const before = { role: membership.role, status: membership.status };
     if (dto.role) membership.role = dto.role;
     if (dto.status) membership.status = dto.status;
     await membership.save();
-    return membership.toJSON() as unknown as IMembership;
+    return { before, membership: membership.toJSON() as unknown as IMembership };
 }
 
 export async function createBillingCheckout(

@@ -35,7 +35,7 @@ function getToken(): string | null {
     return localStorage.getItem(TOKEN_KEY) || localStorage.getItem(LEGACY_TOKEN_KEY);
 }
 
-function handleUnauthorized() {
+export function handleUnauthorized() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(LEGACY_TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
@@ -84,7 +84,7 @@ function getFriendlyErrorMessage(error: any): string {
     }
 
     if (status === 403) {
-        return 'You do not have permission to perform this action.';
+        return error.response?.data?.error ?? 'You do not have permission to perform this action.';
     }
 
     if (status === 404) {
@@ -92,7 +92,13 @@ function getFriendlyErrorMessage(error: any): string {
     }
 
     if (status === 409) {
-        return 'This item already exists.';
+        return error.response?.data?.error ?? 'This item already exists.';
+    }
+
+    if (
+        ['SOURCING_NOT_CONFIGURED', 'EMAIL_NOT_CONFIGURED', 'STORAGE_DELETE_FAILED'].includes(code)
+    ) {
+        return error.response.data.error;
     }
 
     if (status === 429) {
@@ -131,34 +137,44 @@ api.interceptors.request.use(
 // ─── Response interceptor ─────────
 let refreshPromise: Promise<string | null> | null = null;
 
-async function refreshAccessToken(): Promise<string | null> {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (!refreshToken) return null;
+/**
+ * Get a new access token after `failedToken` was refused. A refresh token works
+ * once, so tabs take turns: the first one refreshes and the rest use its result.
+ */
+export function refreshAccessToken(failedToken: string | null): Promise<string | null> {
+    refreshPromise ??= withRefreshLock(async () => {
+        const current = getToken();
+        if (current && current !== failedToken) return current;
 
-    refreshPromise ??= axios
-        .post(
-            '/api/auth/refresh',
-            { refreshToken },
-            {
-                baseURL: api.defaults.baseURL,
-                timeout: 30_000,
-                headers: { 'Content-Type': 'application/json' },
-            },
-        )
-        .then((res) => {
-            const nextToken = res.data?.token ?? res.data?.data?.token;
-            const nextRefreshToken = res.data?.refreshToken ?? res.data?.data?.refreshToken;
-            if (!nextToken || !nextRefreshToken) return null;
-            localStorage.setItem(TOKEN_KEY, nextToken);
+        const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+        if (!refreshToken) return null;
+        try {
+            const res = await axios.post(
+                '/api/auth/refresh',
+                { refreshToken },
+                { baseURL: api.defaults.baseURL, timeout: 30_000 },
+            );
+            const { token, refreshToken: nextRefreshToken } = res.data?.data ?? res.data ?? {};
+            if (!token || !nextRefreshToken) return null;
+            localStorage.setItem(TOKEN_KEY, token);
             localStorage.setItem(REFRESH_TOKEN_KEY, nextRefreshToken);
-            return nextToken as string;
-        })
-        .catch(() => null)
-        .finally(() => {
-            refreshPromise = null;
-        });
-
+            return token as string;
+        } catch (error) {
+            // Only a refusal ends the session. A dropped connection must not sign people out.
+            if (axios.isAxiosError(error) && error.response?.status === 401) return null;
+            throw error;
+        }
+    }).finally(() => {
+        refreshPromise = null;
+    });
     return refreshPromise;
+}
+
+function withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
+    // Web Locks needs HTTPS or localhost, and is missing in older browsers.
+    return navigator.locks
+        ? (navigator.locks.request('recruit-ai-refresh', work) as Promise<T>)
+        : work();
 }
 
 api.interceptors.response.use(
@@ -177,7 +193,14 @@ api.interceptors.response.use(
             !isPublicAuthRequest
         ) {
             originalRequest._retry = true;
-            const nextToken = await refreshAccessToken();
+            const failedToken =
+                String(originalRequest.headers?.Authorization ?? '').replace('Bearer ', '') || null;
+            let nextToken: string | null;
+            try {
+                nextToken = await refreshAccessToken(failedToken);
+            } catch (refreshError) {
+                return Promise.reject(new Error(getFriendlyErrorMessage(refreshError)));
+            }
             if (nextToken) {
                 originalRequest.headers = originalRequest.headers ?? {};
                 originalRequest.headers.Authorization = `Bearer ${nextToken}`;

@@ -6,47 +6,10 @@
 import axios from 'axios';
 import pRetry from 'p-retry';
 import type { SourcingProvider, RawCandidate } from './provider.interface';
+import { extractExperience, extractLocation, extractSkills } from './profile-text';
 import { logger } from '@/config/logger';
 
 const DDG_URL = 'https://html.duckduckgo.com/html/';
-
-const TECH_KEYWORDS = [
-    'JavaScript',
-    'TypeScript',
-    'Node.js',
-    'React',
-    'MongoDB',
-    'Express',
-    'Python',
-    'AWS',
-    'Docker',
-    'Redis',
-    'GraphQL',
-    'PostgreSQL',
-    'MySQL',
-    'Kubernetes',
-    'Go',
-    'Java',
-    'Next.js',
-    'Vue',
-    'Angular',
-    'Rust',
-    'Swift',
-];
-
-function extractSkills(text: string): string[] {
-    return TECH_KEYWORDS.filter(kw => text.toLowerCase().includes(kw.toLowerCase()));
-}
-
-function extractExperience(text: string): string {
-    const match = text.match(/(\d+)\+?\s*years?/i);
-    return match ? `${match[1]} years` : '';
-}
-
-function extractLocation(text: string): string {
-    const match = text.match(/(?:in|at|from)\s+([A-Za-z\s,]+?)(?:\.|,|\s{2}|$)/i);
-    return match ? match[1].trim() : '';
-}
 
 /**
  * Parse raw HTML from DuckDuckGo and extract LinkedIn results.
@@ -73,6 +36,7 @@ function parseHtml(html: string, limit: number): RawCandidate[] {
     }
 
     const snippets: string[] = [];
+    let s: RegExpExecArray | null;
     while ((s = snippetRegex.exec(html)) !== null) {
         snippets.push(s[1].replace(/<[^>]+>/g, '').trim());
     }
@@ -98,9 +62,6 @@ function parseHtml(html: string, limit: number): RawCandidate[] {
 
     return candidates;
 }
-
-// Fix TS complaint about undeclared s variable
-let s: RegExpExecArray | null;
 
 export const duckduckgoProvider: SourcingProvider = {
     name: 'duckduckgo',

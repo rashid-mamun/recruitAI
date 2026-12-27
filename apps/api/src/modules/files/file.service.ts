@@ -4,7 +4,8 @@ import mongoose from 'mongoose';
 import { env } from '@/config/env';
 import { Candidate } from '@/modules/candidates/candidate.model';
 import { Interview } from '@/modules/interviews/interview.model';
-import { NotFoundError, ValidationError } from '@/middleware/errorHandler';
+import { logger } from '@/config/logger';
+import { AppError, NotFoundError, ValidationError } from '@/middleware/errorHandler';
 import { organizationFilter, organizationObjectId } from '@/utils/tenant';
 import { FileAsset } from './file-asset.model';
 import { scanFile } from './file-scan.service';
@@ -126,6 +127,28 @@ export async function getFileContent(
         (asset as any).storageKey
     );
     return { asset: asset as unknown as IFileAsset, buffer };
+}
+
+/** Remove stored files and then their records. Throws before touching records if storage fails. */
+export async function deleteStoredFiles(filter: Record<string, unknown>): Promise<void> {
+    const assets = await FileAsset.find(filter).select('storageKey storageProvider').lean();
+    const results = await Promise.allSettled(
+        assets.map(asset => getStorageProvider(asset.storageProvider).delete(asset.storageKey))
+    );
+    const failed = results.filter(result => result.status === 'rejected');
+    if (failed.length > 0) {
+        logger.error('Unable to delete stored files', {
+            failed: failed.length,
+            total: assets.length,
+            error: String((failed[0] as PromiseRejectedResult).reason),
+        });
+        throw new AppError(
+            'Some files could not be deleted. Try again in a moment.',
+            502,
+            'STORAGE_DELETE_FAILED'
+        );
+    }
+    await FileAsset.deleteMany({ _id: { $in: assets.map(asset => asset._id) } });
 }
 
 function extractPlainText(mimeType: string, buffer: Buffer): string {

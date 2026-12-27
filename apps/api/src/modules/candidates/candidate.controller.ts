@@ -83,6 +83,12 @@ export const exportCandidate = asyncHandler(async (req: Request, res: Response) 
         req.params.id,
         getAuthUser(req).organizationId!
     );
+    await recordAuditLog({
+        req,
+        action: 'candidate.exported',
+        resourceType: 'candidate',
+        resourceId: req.params.id,
+    });
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="candidate-${req.params.id}.json"`);
     res.json({ success: true, data });

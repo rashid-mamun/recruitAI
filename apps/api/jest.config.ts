@@ -1,5 +1,7 @@
 export default {
-    preset: 'ts-jest',
+    // `pnpm typecheck` covers types. Checking them again in every test process
+    // is slow and runs out of memory with Mongoose's types.
+    transform: { '^.+\\.ts$': ['ts-jest', { isolatedModules: true, diagnostics: false }] },
     testEnvironment: 'node',
     rootDir: '.',
     testMatch: ['**/__tests__/**/*.test.ts'],

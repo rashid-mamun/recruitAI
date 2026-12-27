@@ -1,7 +1,8 @@
 import { Candidate } from '@/modules/candidates/candidate.model';
 import { BEFORE_CONTACTED } from '@/modules/candidates/candidate.stage';
 import { Job } from '@/modules/jobs/job.model';
-import { NotFoundError, ValidationError } from '@/middleware/errorHandler';
+import { Organization } from '@/modules/organizations/organization.model';
+import { ConflictError, NotFoundError, ValidationError } from '@/middleware/errorHandler';
 import { sendTransactionalEmail } from '@/services/email.service';
 import { CommunicationTemplate } from './communication-template.model';
 import { EmailDelivery } from './email-delivery.model';
@@ -38,7 +39,11 @@ export async function sendCandidateEmail(
     const candidate = await Candidate.findOne({ _id: candidateId, organizationId }).lean();
     if (!candidate) throw new NotFoundError('Candidate');
     if (!candidate.email) throw new ValidationError('Candidate does not have an email address');
-    const job = await Job.findOne({ _id: candidate.jobId, organizationId }).lean();
+    assertMayContact(candidate);
+    const [job, organization] = await Promise.all([
+        Job.findOne({ _id: candidate.jobId, organizationId }).lean(),
+        Organization.findById(organizationId).select('name').lean(),
+    ]);
     if (!job) throw new NotFoundError('Job');
     const template = dto.templateId
         ? await CommunicationTemplate.findOne({ _id: dto.templateId, organizationId }).lean()
@@ -47,7 +52,7 @@ export async function sendCandidateEmail(
     const variables: Record<string, string> = {
         candidateName: candidate.name,
         jobTitle: job.title,
-        companyName: 'RecruitAI',
+        companyName: organization?.name ?? '',
     };
     const subject = render(template?.subject ?? dto.subject!, variables);
     const body = render(template?.body ?? dto.body!, variables);
@@ -137,6 +142,7 @@ export async function sendInterviewInvite(
         Job.findOne({ _id: interview.jobId, organizationId }).lean(),
     ]);
     if (!candidate?.email) throw new ValidationError('Candidate does not have an email address');
+    assertMayContact(candidate);
     if (!job) throw new NotFoundError('Job');
     const start = new Date(interview.scheduledAt);
     const end = new Date(start.getTime() + (interview.durationMinutes || 60) * 60_000);
@@ -174,6 +180,11 @@ export async function sendInterviewInvite(
         { $set: { status: 'scheduled', calendarEventUrl, inviteSentAt: new Date() } }
     );
     return { delivery: delivery.toJSON(), calendarEventUrl };
+}
+function assertMayContact(candidate: { consentStatus?: string | null }) {
+    if (candidate.consentStatus === 'withdrawn') {
+        throw new ConflictError('This candidate withdrew consent and cannot be contacted.');
+    }
 }
 function render(value: string, variables: Record<string, string>) {
     return value.replace(/{{\s*(\w+)\s*}}/g, (_match, key: string) => variables[key] ?? '');

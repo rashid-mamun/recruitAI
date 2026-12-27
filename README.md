@@ -139,7 +139,7 @@ VITE_API_URL=http://localhost:5000
 
 STORAGE_PROVIDER=local
 LOCAL_STORAGE_DIR=/tmp/recruitai-storage
-SOURCING_PROVIDER=mock
+SOURCING_PROVIDER=
 EMAIL_DELIVERY_MODE=preview
 ```
 
@@ -177,7 +177,7 @@ The local fallback keeps workflows testable without paid access, but it is less 
 
 ```env
 # mock | duckduckgo | serper | puppeteer
-SOURCING_PROVIDER=mock
+SOURCING_PROVIDER=
 SERPER_API_KEY=
 ```
 

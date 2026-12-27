@@ -28,7 +28,9 @@ async function bootstrap() {
     let heartbeatTimer: NodeJS.Timeout | undefined;
     if (env.EMBEDDED_WORKERS) {
         const heartbeat = async () => {
-            await redis.setex('worker:heartbeat', 45, new Date().toISOString());
+            await redis
+                .setex('worker:heartbeat', 45, new Date().toISOString())
+                .catch(error => logger.warn('Worker heartbeat failed', { error: error.message }));
         };
         await heartbeat();
         heartbeatTimer = setInterval(() => void heartbeat(), 15_000);
@@ -70,9 +72,14 @@ async function bootstrap() {
         process.exit(1);
     });
     process.on('unhandledRejection', reason => {
-        logger.error('Unhandled Rejection', { reason });
-        process.exit(1);
+        // A dropped database or Redis call is not a reason to stop serving everyone.
+        logger.error('Unhandled Rejection', {
+            reason: reason instanceof Error ? (reason.stack ?? reason.message) : String(reason),
+        });
     });
 }
 
-bootstrap();
+bootstrap().catch(error => {
+    logger.error('Startup failed', { error: error instanceof Error ? error.stack : String(error) });
+    process.exit(1);
+});

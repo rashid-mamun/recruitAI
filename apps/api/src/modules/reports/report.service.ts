@@ -145,7 +145,7 @@ export async function getReportPdf(
     try {
         const page = await browser.newPage();
         await page.setContent(markdownReportHtml(report.title, report.reportMarkdown), {
-            waitUntil: 'networkidle0',
+            waitUntil: 'load',
         });
         const pdf = await page.pdf({
             format: 'A4',

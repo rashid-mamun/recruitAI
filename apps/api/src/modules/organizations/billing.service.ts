@@ -45,13 +45,23 @@ export async function handleStripeWebhook(rawBody: Buffer, signature?: string): 
     }
     if (!signature) throw new ValidationError('Stripe signature is required');
 
-    const event = stripe.webhooks.constructEvent(rawBody, signature, env.STRIPE_WEBHOOK_SECRET);
+    let event: ReturnType<typeof stripe.webhooks.constructEvent>;
+    try {
+        event = stripe.webhooks.constructEvent(rawBody, signature, env.STRIPE_WEBHOOK_SECRET);
+    } catch {
+        throw new AppError('Invalid Stripe signature', 400, 'INVALID_WEBHOOK_SIGNATURE');
+    }
 
-    if (event.type === 'checkout.session.completed') {
+    if (
+        event.type === 'checkout.session.completed' ||
+        event.type === 'checkout.session.async_payment_succeeded'
+    ) {
         const session = event.data.object as any;
         const organizationId = session.metadata?.organizationId || session.client_reference_id;
         const plan = session.metadata?.plan as OrganizationPlan | undefined;
         if (!organizationId || !plan) return;
+        // Delayed payment methods complete checkout before the money arrives.
+        if (session.payment_status === 'unpaid') return;
 
         await Organization.findByIdAndUpdate(organizationId, {
             $set: {
@@ -76,6 +86,7 @@ export async function handleStripeWebhook(rawBody: Buffer, signature?: string): 
             { billingCustomerId: customerId },
             {
                 $set: {
+                    ...(event.type === 'customer.subscription.deleted' ? { plan: 'free' } : {}),
                     subscriptionStatus:
                         event.type === 'customer.subscription.deleted'
                             ? 'canceled'
