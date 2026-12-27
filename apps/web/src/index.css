@@ -3382,7 +3382,7 @@ textarea.input {
     grid-template-columns: 1fr !important;
   }
 
-  .flex-col-mobile {
+  .stack-tablet {
     display: flex !important;
     flex-direction: column !important;
   }
@@ -3579,6 +3579,7 @@ textarea.input {
   }
 
   .flex-col-mobile {
+    display: flex !important;
     flex-direction: column !important;
   }
 

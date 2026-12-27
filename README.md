@@ -240,7 +240,7 @@ S3 storage, Stripe billing, HTTP malware scanning, monitoring webhooks, metrics 
 2. Create a job and configure requirements and a scorecard.
 3. Add candidates or launch a sourcing task.
 4. Score candidates, review evidence, and move them through valid pipeline stages.
-5. Send outreach and record responses.
+5. Draft outreach, send it yourself, mark it as sent, and log replies.
 6. Create interviews, send invitations, save transcripts/audio, and run analysis.
 7. Compare candidates, document human overrides, and save decisions.
 8. Review analytics, export reports, and use audit/privacy tools.

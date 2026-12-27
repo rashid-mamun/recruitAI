@@ -53,7 +53,9 @@ export function pushRecentPage(label: string, path: string) {
         const existing = getRecent().filter((r) => r.path !== path);
         const updated = [{ label, path }, ...existing].slice(0, 5);
         sessionStorage.setItem(RECENT_KEY, JSON.stringify(updated));
-    } catch {}
+    } catch {
+        // Recent pages are a convenience; storage can be blocked.
+    }
 }
 
 export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {

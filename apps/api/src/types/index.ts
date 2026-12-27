@@ -393,7 +393,6 @@ export interface IMessage {
     source?: 'ai' | 'fallback';
     intent?: IntentType;
     intentConfidence?: number;
-    schedulingLink?: string;
     sentAt?: Date;
     repliedAt?: Date;
     createdAt: Date;

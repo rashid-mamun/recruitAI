@@ -5,7 +5,6 @@ export default {
     testMatch: ['**/__tests__/**/*.test.ts'],
     moduleNameMapper: {
         '^@/(.*)$': '<rootDir>/src/$1',
-        '^uuid$': require.resolve('uuid'),
     },
     collectCoverage: true,
     coverageDirectory: 'coverage',

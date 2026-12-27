@@ -6,6 +6,7 @@ import { AiFactory } from '@/services/ai/ai.factory';
 import { groqProvider } from '@/services/ai/providers/groq.provider';
 import { smartAiRetry } from '@/utils/smartRetry';
 import { Candidate } from '@/modules/candidates/candidate.model';
+import { BEFORE_SCORED } from '@/modules/candidates/candidate.stage';
 import { Job as JobModel } from '@/modules/jobs/job.model';
 import { cacheGet, cacheSet, cacheDel, CacheKeys, CacheTTL } from '@/config/redis';
 import { markProcessing, markCompleted, markFailed } from '@/modules/tasks/task.service';
@@ -140,8 +141,12 @@ export function startScoringWorker(): Worker {
             await job.updateProgress(80);
 
             await Candidate.findByIdAndUpdate(candidateId, {
-                $set: { score: scoreObj, status: 'scored', scoredAt: new Date() },
+                $set: { score: scoreObj, scoredAt: new Date() },
             });
+            await Candidate.updateOne(
+                { _id: candidateId, status: { $in: BEFORE_SCORED } },
+                { $set: { status: 'scored' } }
+            );
 
             await cacheSet(
                 cacheKey,

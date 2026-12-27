@@ -25,6 +25,7 @@ import {
 } from '@/services/api';
 import { useTaskStream } from '@/hooks/useTaskStream';
 import { useToast } from '@/contexts/ToastContext';
+import { localTimeZone, toDateTimeLocal } from '@/utils/dateTimeLocal';
 import type { InterviewAnalysis } from '@/types';
 
 const recommendationLabel: Record<InterviewAnalysis['recommendation'], string> = {
@@ -102,9 +103,7 @@ export default function InterviewDetailsPage() {
 
     useEffect(() => {
         if (!interview) return;
-        setScheduleValue(
-            interview.scheduledAt ? new Date(interview.scheduledAt).toISOString().slice(0, 16) : '',
-        );
+        setScheduleValue(interview.scheduledAt ? toDateTimeLocal(interview.scheduledAt) : '');
         setDurationMinutes(interview.durationMinutes || 60);
     }, [interview?._id, interview?.scheduledAt, interview?.durationMinutes]);
 
@@ -187,6 +186,11 @@ export default function InterviewDetailsPage() {
         onError: (error: Error) => showError(`audio-${interviewId}`, error.message),
     });
 
+    const scheduleChanged =
+        !!interview &&
+        (scheduleValue !== (interview.scheduledAt ? toDateTimeLocal(interview.scheduledAt) : '') ||
+            durationMinutes !== (interview.durationMinutes || 60));
+
     const scheduleMutation = useMutation({
         mutationFn: () =>
             updateInterview(
@@ -266,7 +270,7 @@ export default function InterviewDetailsPage() {
             </div>
 
             <div
-                className="flex-col-mobile"
+                className="flex-col-mobile stack-tablet"
                 style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: 18 }}
             >
                 <section className="card" style={{ padding: 20 }}>
@@ -403,10 +407,15 @@ export default function InterviewDetailsPage() {
                                 aria-label="Interview duration"
                             />
                         </div>
+                        <div className="text-sm text-muted" style={{ marginTop: 6 }}>
+                            Your time zone: {localTimeZone()}
+                        </div>
                         <button
                             className="btn btn--secondary btn--sm"
                             style={{ width: '100%', justifyContent: 'center', marginTop: 8 }}
-                            disabled={!scheduleValue || scheduleMutation.isPending}
+                            disabled={
+                                !scheduleValue || !scheduleChanged || scheduleMutation.isPending
+                            }
                             onClick={() => scheduleMutation.mutate()}
                         >
                             {scheduleMutation.isPending ? (

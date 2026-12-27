@@ -93,23 +93,23 @@ export function startOutreachWorker(): Worker {
                 length: messageContent.length,
             });
 
-            const message = await Message.create({
-                candidateId,
-                jobId,
-                content: messageContent,
-                channel: 'linkedin',
-                source: usedFallback ? 'fallback' : 'ai',
-                status: 'pending',
-            });
+            // Only a draft: no provider delivers it. Drafting again replaces the unsent one.
+            const message = await Message.findOneAndUpdate(
+                { candidateId, jobId, role: 'ai', status: 'pending' },
+                {
+                    $set: {
+                        content: messageContent,
+                        channel: 'linkedin',
+                        source: usedFallback ? 'fallback' : 'ai',
+                    },
+                },
+                { upsert: true, new: true, setDefaultsOnInsert: true }
+            );
 
-            await job.updateProgress(75);
-
-            await message.updateOne({ status: 'sent', sentAt: new Date() });
-
-            await Candidate.findByIdAndUpdate(candidateId, {
-                $set: { status: 'contacted', contactedAt: new Date() },
-                $push: { outreachMessages: message._id },
-            });
+            await Candidate.updateOne(
+                { _id: candidateId },
+                { $addToSet: { outreachMessages: message._id } }
+            );
 
             await job.updateProgress(95);
 
@@ -117,7 +117,6 @@ export function startOutreachWorker(): Worker {
                 messageId: message._id.toString(),
                 channel: 'linkedin',
                 source: usedFallback ? 'fallback' : 'ai',
-                sentAt: new Date().toISOString(),
             });
 
             await job.updateProgress(100);

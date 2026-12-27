@@ -170,6 +170,18 @@ export const sendOutreach = asyncHandler(async (req: Request, res: Response) => 
 });
 
 /**
+ * Record that an outreach draft was sent by the recruiter
+ */
+export const markMessageSent = asyncHandler(async (req: Request, res: Response) => {
+    const message = await CandidateService.markMessageSent(
+        req.params.id,
+        req.params.messageId,
+        getAuthUser(req).organizationId
+    );
+    res.json({ success: true, data: message });
+});
+
+/**
  * Classify candidate response using AI
  */
 export const classifyResponse = asyncHandler(async (req: Request, res: Response) => {

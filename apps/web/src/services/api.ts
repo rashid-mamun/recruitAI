@@ -191,8 +191,22 @@ api.interceptors.response.use(
 );
 
 // ─── Jobs───
-export const getJobs = (params?: Record<string, unknown>) =>
-    api.get<ApiSuccess<Job[]>>('/api/jobs', { params }).then((r) => r.data.data);
+/** Every role in the workspace. The API returns at most 100 at a time. */
+export const getJobs = async (): Promise<Job[]> => {
+    const jobs = new Map<string, Job>();
+    let page = 1;
+    let totalPages = 1;
+    do {
+        const { data } = await api.get<ApiSuccess<Job[]> & { pagination?: { totalPages: number } }>(
+            '/api/jobs',
+            { params: { page, limit: 100 } },
+        );
+        data.data.forEach((job) => jobs.set(job._id, job));
+        totalPages = data.pagination?.totalPages ?? 1;
+        page += 1;
+    } while (page <= totalPages);
+    return [...jobs.values()];
+};
 
 export const getJob = (id: string) =>
     api.get<ApiSuccess<Job>>(`/api/jobs/${id}`).then((r) => r.data.data);
@@ -266,6 +280,14 @@ export const sendOutreach = (id: string, jobId: string) =>
         .post<
             ApiSuccess<{ taskId: string; status: string }>
         >(`/api/candidates/${id}/outreach`, { jobId })
+        .then((r) => {
+            window.dispatchEvent(new CustomEvent('recruit:stats-changed'));
+            return r.data.data;
+        });
+
+export const markMessageSent = (candidateId: string, messageId: string) =>
+    api
+        .post<ApiSuccess<Message>>(`/api/candidates/${candidateId}/messages/${messageId}/sent`)
         .then((r) => {
             window.dispatchEvent(new CustomEvent('recruit:stats-changed'));
             return r.data.data;

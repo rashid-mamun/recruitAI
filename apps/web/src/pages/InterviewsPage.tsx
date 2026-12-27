@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { CalendarDays, FileText, Plus, Search, Sparkles } from 'lucide-react';
 import { createInterview, getCandidates, getInterviews, getJobs } from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
+import { toDateTimeLocal } from '@/utils/dateTimeLocal';
 import type { Candidate, Interview, Job } from '@/types';
 
 const STATUS_COLORS: Record<string, string> = {
@@ -220,7 +221,7 @@ export default function InterviewsPage() {
                                 className="input"
                                 type="datetime-local"
                                 value={scheduledAt}
-                                min={new Date().toISOString().slice(0, 16)}
+                                min={toDateTimeLocal(Date.now())}
                                 onChange={(event) => setScheduledAt(event.target.value)}
                                 aria-label="Interview schedule"
                             />

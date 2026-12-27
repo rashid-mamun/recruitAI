@@ -17,7 +17,9 @@ const UPDATE_CANDIDATE_STATUSES = [
     'new',
     'scored',
     'contacted',
+    'responded',
     'interested',
+    'scheduling',
     'hired',
     'not_interested',
 ] as const;

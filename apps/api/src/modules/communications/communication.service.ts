@@ -1,4 +1,5 @@
 import { Candidate } from '@/modules/candidates/candidate.model';
+import { BEFORE_CONTACTED } from '@/modules/candidates/candidate.stage';
 import { Job } from '@/modules/jobs/job.model';
 import { NotFoundError, ValidationError } from '@/middleware/errorHandler';
 import { sendTransactionalEmail } from '@/services/email.service';
@@ -72,10 +73,18 @@ export async function sendCandidateEmail(
             sentBy: userId,
             sentAt: new Date(),
         });
-        await Candidate.updateOne(
-            { _id: candidateId, organizationId },
-            { $set: { contactedAt: new Date(), status: 'contacted', lastActivityAt: new Date() } }
-        );
+        // A preview never reached the candidate, so it does not count as contact.
+        if (sent.provider === 'smtp') {
+            const now = new Date();
+            await Candidate.updateOne(
+                { _id: candidateId, organizationId },
+                { $set: { contactedAt: now, lastActivityAt: now } }
+            );
+            await Candidate.updateOne(
+                { _id: candidateId, organizationId, status: { $in: BEFORE_CONTACTED } },
+                { $set: { status: 'contacted' } }
+            );
+        }
         return delivery.toJSON();
     } catch (error) {
         const delivery = await EmailDelivery.create({

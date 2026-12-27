@@ -191,8 +191,14 @@ export default function CandidateComparePanel({
                                 <td style={cellStyle}>Overall</td>
                                 {compareQuery.data.candidates.map(({ candidate, evaluation }) => (
                                     <td key={candidate._id} style={cellStyle}>
-                                        <strong>{evaluation.overallScore}</strong> ·{' '}
-                                        {evaluation.recommendation.replace('_', ' ')}
+                                        {evaluation ? (
+                                            <>
+                                                <strong>{evaluation.overallScore}</strong> ·{' '}
+                                                {evaluation.recommendation.replace('_', ' ')}
+                                            </>
+                                        ) : (
+                                            <span className="text-muted">Not evaluated yet</span>
+                                        )}
                                     </td>
                                 ))}
                             </tr>
@@ -201,12 +207,14 @@ export default function CandidateComparePanel({
                                     <td style={cellStyle}>{competency.name}</td>
                                     {compareQuery.data!.candidates.map(
                                         ({ candidate, evaluation }) => {
-                                            const score = evaluation.competencyScores.find(
+                                            const score = evaluation?.competencyScores.find(
                                                 (item) => item.competencyId === competency.id,
                                             );
                                             return (
                                                 <td key={candidate._id} style={cellStyle}>
-                                                    {score ? score.score : '-'}
+                                                    {score
+                                                        ? (score.humanOverrideScore ?? score.score)
+                                                        : '-'}
                                                 </td>
                                             );
                                         },

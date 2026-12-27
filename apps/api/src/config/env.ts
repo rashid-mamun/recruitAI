@@ -5,12 +5,22 @@ import path from 'path';
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 dotenv.config();
 
+// z.coerce.boolean() turns every non-empty string, including "false", into true.
+export const booleanFlag = z.preprocess(value => {
+    if (typeof value !== 'string') return value;
+    const text = value.trim().toLowerCase();
+    if (text === '') return undefined;
+    if (['true', '1', 'yes', 'on'].includes(text)) return true;
+    if (['false', '0', 'no', 'off'].includes(text)) return false;
+    return value;
+}, z.boolean().optional());
+
 const envSchema = z
     .object({
         NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
         PORT: z.coerce.number().default(5000),
-        TRUST_PROXY: z.coerce.boolean().default(false),
-        API_DOCS_ENABLED: z.coerce.boolean().optional(),
+        TRUST_PROXY: booleanFlag.transform(value => value ?? false),
+        API_DOCS_ENABLED: booleanFlag,
         LOCAL_STORAGE_DIR: z.string().default('/tmp/recruitai-storage'),
         STORAGE_PROVIDER: z.enum(['local', 's3', 'cloudinary']).default('local'),
         CLOUDINARY_CLOUD_NAME: z.string().optional(),
@@ -21,7 +31,7 @@ const envSchema = z
         S3_ENDPOINT: z.string().optional(),
         S3_ACCESS_KEY_ID: z.string().optional(),
         S3_SECRET_ACCESS_KEY: z.string().optional(),
-        S3_FORCE_PATH_STYLE: z.coerce.boolean().default(false),
+        S3_FORCE_PATH_STYLE: booleanFlag.transform(value => value ?? false),
         BILLING_PROVIDER: z.enum(['manual', 'stripe']).default('manual'),
         STRIPE_SECRET_KEY: z.string().optional(),
         STRIPE_WEBHOOK_SECRET: z.string().optional(),

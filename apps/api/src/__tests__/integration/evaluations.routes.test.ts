@@ -190,6 +190,46 @@ describe('Evaluations Routes (Structured Hiring Flow)', () => {
         expect(scorecardCount).toBe(1);
     });
 
+    it('keeps human overrides when comparing and when evaluating again', async () => {
+        const auth = { Authorization: `Bearer ${token}` };
+        const evaluated = await request(app)
+            .post(`/api/jobs/${jobId}/evaluations`)
+            .set(auth)
+            .send({ candidateId: candidateOneId });
+        const { _id, competencyScores } = evaluated.body.data;
+        const overridden = await request(app)
+            .patch(`/api/evaluations/${_id}/override`)
+            .set(auth)
+            .send({
+                competencyId: competencyScores[0].competencyId,
+                score: 5,
+                reason: 'Panel found no evidence.',
+            });
+        expect(overridden.status).toBe(200);
+        const { overallScore } = overridden.body.data;
+        expect(overallScore).toBeLessThan(evaluated.body.data.overallScore);
+
+        const compared = await request(app)
+            .get(`/api/jobs/${jobId}/compare?candidateIds=${candidateOneId},${candidateTwoId}`)
+            .set(auth);
+        const byId = new Map<string, any>(
+            compared.body.data.candidates.map((item: any) => [item.candidate._id, item.evaluation])
+        );
+        expect(byId.get(candidateOneId).overallScore).toBe(overallScore);
+        expect(byId.get(candidateTwoId)).toBeNull();
+        expect(await Evaluation.countDocuments({ jobId })).toBe(1);
+
+        const again = await request(app)
+            .post(`/api/jobs/${jobId}/evaluations`)
+            .set(auth)
+            .send({ candidateId: candidateOneId });
+        expect(again.body.data.overallScore).toBe(overallScore);
+        expect(again.body.data.competencyScores[0]).toMatchObject({
+            humanOverrideScore: 5,
+            humanOverrideReason: 'Panel found no evidence.',
+        });
+    });
+
     it('rejects invalid scorecard payloads', async () => {
         const res = await request(app)
             .put(`/api/jobs/${jobId}/scorecard`)

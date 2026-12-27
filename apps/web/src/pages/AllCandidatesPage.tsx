@@ -7,39 +7,10 @@ import { useToast } from '@/contexts/ToastContext';
 import { SkeletonCandidateRow } from '@/components/Skeleton';
 import { EmptyState } from '@/components/EmptyState';
 import CandidateHoverCard from '@/components/CandidateHoverCard';
+import { STAGES, stageColor, stageLabel } from '@/utils/stages';
 import { timeAgo } from '@/utils/timeAgo';
 import type { Candidate, CandidateStatus, Job } from '@/types';
 
-const STATUSES: CandidateStatus[] = [
-    'new',
-    'scored',
-    'contacted',
-    'interested',
-    'responded',
-    'scheduling',
-    'hired',
-    'not_interested',
-];
-const STATUS_LABELS: Record<string, string> = {
-    new: 'New',
-    scored: 'Scored',
-    contacted: 'Contacted',
-    interested: 'Interested',
-    responded: 'Responded',
-    scheduling: 'Scheduling',
-    hired: 'Hired',
-    not_interested: 'Not Interested',
-};
-const STATUS_COLORS: Record<string, string> = {
-    new: '#8b8ba7',
-    scored: '#7C3AED',
-    contacted: '#3b82f6',
-    interested: '#10b981',
-    responded: '#10b981',
-    scheduling: '#06b6d4',
-    hired: '#10b981',
-    not_interested: '#ef4444',
-};
 const AVATAR_COLORS = ['#7C3AED', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
 
 function avatarColor(name: string) {
@@ -206,7 +177,7 @@ export default function AllCandidatesPage() {
             if (succeeded) {
                 showSuccess(
                     `bulk-outreach-${Date.now()}`,
-                    `Outreach queued for ${succeeded} candidate${succeeded === 1 ? '' : 's'}.`,
+                    `Drafting outreach for ${succeeded} candidate${succeeded === 1 ? '' : 's'}. Open each one to send it.`,
                 );
             }
             if (failed)
@@ -215,7 +186,7 @@ export default function AllCandidatesPage() {
                     `${failed} outreach request${failed === 1 ? '' : 's'} failed.`,
                 );
         },
-        onError: () => showError(`bulk-outreach-${Date.now()}`, 'Failed to queue outreach.'),
+        onError: () => showError(`bulk-outreach-${Date.now()}`, 'Failed to draft outreach.'),
     });
 
     return (
@@ -321,7 +292,7 @@ export default function AllCandidatesPage() {
                     />
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {STATUSES.map((s) => {
+                    {STAGES.map(({ key: s, label, color }) => {
                         const active = selectedStatuses.includes(s);
                         return (
                             <button
@@ -333,14 +304,14 @@ export default function AllCandidatesPage() {
                                     borderRadius: 24,
                                     fontSize: 12,
                                     fontWeight: 600,
-                                    border: `1px solid ${active ? STATUS_COLORS[s] : 'var(--color-border)'}`,
-                                    background: active ? `${STATUS_COLORS[s]}20` : 'transparent',
-                                    color: active ? STATUS_COLORS[s] : 'var(--color-text-muted)',
+                                    border: `1px solid ${active ? color : 'var(--color-border)'}`,
+                                    background: active ? `${color}20` : 'transparent',
+                                    color: active ? color : 'var(--color-text-muted)',
                                     cursor: 'pointer',
                                     transition: 'all 0.15s',
                                 }}
                             >
-                                {STATUS_LABELS[s]}
+                                {label}
                             </button>
                         );
                     })}
@@ -417,14 +388,14 @@ export default function AllCandidatesPage() {
                         className="btn btn--secondary btn--sm"
                         onClick={() => bulkOutreach.mutate()}
                         disabled={bulkOutreach.isPending || outreachEligible.length === 0}
-                        aria-label="Send outreach to selected"
+                        aria-label="Draft outreach for selected"
                         title={
                             outreachEligible.length === 0
                                 ? 'Select new or scored candidates from active roles.'
                                 : undefined
                         }
                     >
-                        Send Outreach ({outreachEligible.length})
+                        Draft Outreach ({outreachEligible.length})
                     </button>
                     <button
                         className="btn btn--secondary btn--sm"
@@ -634,13 +605,11 @@ export default function AllCandidatesPage() {
                                                         borderRadius: 24,
                                                         fontSize: 12,
                                                         fontWeight: 600,
-                                                        background: `${STATUS_COLORS[normalized] || '#8b8ba7'}20`,
-                                                        color:
-                                                            STATUS_COLORS[normalized] ||
-                                                            'var(--color-text-muted)',
+                                                        background: `${stageColor(normalized)}20`,
+                                                        color: stageColor(normalized),
                                                     }}
                                                 >
-                                                    {STATUS_LABELS[normalized] || normalized}
+                                                    {stageLabel(normalized)}
                                                 </span>
                                             </td>
                                             <td>
@@ -759,13 +728,11 @@ export default function AllCandidatesPage() {
                                             borderRadius: 24,
                                             fontSize: 12,
                                             fontWeight: 600,
-                                            background: `${STATUS_COLORS[normalized] || '#8b8ba7'}20`,
-                                            color:
-                                                STATUS_COLORS[normalized] ||
-                                                'var(--color-text-muted)',
+                                            background: `${stageColor(normalized)}20`,
+                                            color: stageColor(normalized),
                                         }}
                                     >
-                                        {STATUS_LABELS[normalized] || normalized}
+                                        {stageLabel(normalized)}
                                     </span>
                                     <span className="chip-pill">{c.source}</span>
                                 </div>

@@ -268,7 +268,7 @@ export default function JobsListPage() {
                     }
                     note={
                         globalStats.contacted === 0
-                            ? 'No outreach sent'
+                            ? 'Nobody contacted yet'
                             : globalStats.responded === 0
                               ? `${globalStats.contacted} contacted, 0 replied`
                               : `${globalStats.contacted} contacted · ${globalStats.responded} replied`

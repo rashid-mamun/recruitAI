@@ -3,22 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { updateCandidate } from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
+import { STAGES, normalizeStage } from '@/utils/stages';
 import type { Candidate, CandidateStatus } from '@/types';
 
-const COLUMNS: { key: CandidateStatus; label: string; color: string }[] = [
-    { key: 'new', label: 'New', color: '#8b8ba7' },
-    { key: 'scored', label: 'Scored', color: '#7C3AED' },
-    { key: 'contacted', label: 'Contacted', color: '#3b82f6' },
-    { key: 'interested', label: 'Interested', color: '#10b981' },
-    { key: 'hired', label: 'Hired', color: '#f59e0b' },
-];
-
-function normalizeStatus(status: CandidateStatus): CandidateStatus {
-    if (status === 'sourced') return 'new';
-    if (status === 'responded') return 'interested';
-    if (status === 'scheduling') return 'hired';
-    return status;
-}
+const COLUMNS = STAGES.filter(({ key }) => key !== 'not_interested' && key !== 'rejected');
 
 function scoreColor(score: number) {
     if (score >= 70) return '#10b981';
@@ -45,8 +33,10 @@ export default function KanbanBoard({ candidates, onStatusChange }: KanbanBoardP
     // Optimistic local state
     const [localCandidates, setLocalCandidates] = useState<Candidate[]>(candidates);
 
-    // Sync when prop changes
-    if (candidates !== localCandidates && candidates.length !== localCandidates.length) {
+    // Take over fresh server data whenever it arrives
+    const [syncedCandidates, setSyncedCandidates] = useState(candidates);
+    if (candidates !== syncedCandidates) {
+        setSyncedCandidates(candidates);
         setLocalCandidates(candidates);
     }
 
@@ -83,7 +73,7 @@ export default function KanbanBoard({ candidates, onStatusChange }: KanbanBoardP
             e.preventDefault();
             const id = e.dataTransfer.getData('text/plain');
             const candidate = localCandidates.find((c) => c._id === id);
-            if (!candidate || normalizeStatus(candidate.status) === col) {
+            if (!candidate || normalizeStage(candidate.status) === col) {
                 setDraggingId(null);
                 setOverColumn(null);
                 return;
@@ -121,7 +111,7 @@ export default function KanbanBoard({ candidates, onStatusChange }: KanbanBoardP
         >
             {COLUMNS.map((col) => {
                 const colCandidates = localCandidates.filter(
-                    (c) => normalizeStatus(c.status) === col.key,
+                    (c) => normalizeStage(c.status) === col.key,
                 );
                 const isOver = overColumn === col.key;
 

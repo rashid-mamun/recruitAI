@@ -3,7 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link } from 'react-router-dom';
 import {
     ArrowLeft,
-    Send,
+    Check,
+    Copy,
     Linkedin,
     Star,
     Download,
@@ -15,7 +16,7 @@ import {
     ShieldCheck,
     Trash2,
 } from 'lucide-react';
-import { api } from '@/services/api';
+import { api, markMessageSent } from '@/services/api';
 import { useToast } from '@/contexts/ToastContext';
 import { useTaskStream } from '@/hooks/useTaskStream';
 import { useNotifications } from '@/contexts/NotificationContext';
@@ -26,6 +27,7 @@ import CandidateReportPanel from '@/components/CandidateReportPanel';
 import CollaborationPanel from '@/components/CollaborationPanel';
 import CandidateResumePanel from '@/components/CandidateResumePanel';
 import CandidateEmailPanel from '@/components/CandidateEmailPanel';
+import { stageColor, stageLabel } from '@/utils/stages';
 import type { Candidate, Message, ApiSuccess } from '@/types';
 
 const AVATAR_COLORS = ['#7C3AED', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
@@ -35,18 +37,6 @@ function avatarColor(name: string) {
     return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
 }
 
-const STATUS_COLORS: Record<string, string> = {
-    new: '#8b8ba7',
-    sourced: '#8b8ba7',
-    scored: '#7C3AED',
-    contacted: '#3b82f6',
-    interested: '#10b981',
-    responded: '#10b981',
-    hired: '#10b981',
-    scheduling: '#10b981',
-    rejected: '#ef4444',
-    not_interested: '#ef4444',
-};
 const SKILL_COLORS = ['#7C3AED', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 function skillColor(s: string) {
     let h = 0;
@@ -66,22 +56,6 @@ function formatTime(iso: string) {
     } catch {
         return '';
     }
-}
-
-function formatStatus(status: string) {
-    const map: Record<string, string> = {
-        sourced: 'new',
-        new: 'new',
-        scored: 'scored',
-        contacted: 'contacted',
-        responded: 'interested',
-        interested: 'interested',
-        scheduling: 'hired',
-        hired: 'hired',
-        rejected: 'not interested',
-        not_interested: 'not interested',
-    };
-    return map[status] || status;
 }
 
 export default function CandidateDetailsPage() {
@@ -224,12 +198,12 @@ export default function CandidateDetailsPage() {
             updateProgress(id, outreachStream.progress);
         }
         if (outreachStream.status === 'completed') {
-            showSuccess(id, 'Outreach message sent.');
+            showSuccess(id, 'Draft ready. Copy it and send it yourself.');
             refreshCandidate();
             refreshMessages();
             addNotification(
                 'outreach_sent',
-                `Message sent to ${candidate?.name}`,
+                `Outreach draft ready for ${candidate?.name}`,
                 `/candidates/${candidateId}`,
             );
             setOutreachTaskId(null);
@@ -279,6 +253,26 @@ export default function CandidateDetailsPage() {
         onError: () => showError(`outreach-${candidateId}`, 'Failed to start outreach.'),
     });
 
+    const copyDraft = async (content: string) => {
+        const id = `copy-${candidateId}`;
+        try {
+            await navigator.clipboard.writeText(content);
+            showSuccess(id, 'Draft copied.');
+        } catch {
+            showError(id, 'Could not copy. Select the text and copy it.');
+        }
+    };
+
+    const markSentMutation = useMutation({
+        mutationFn: (messageId: string) => markMessageSent(candidateId as string, messageId),
+        onSuccess: () => {
+            showSuccess(`sent-${candidateId}`, 'Marked as sent.');
+            refreshCandidate();
+            refreshMessages();
+        },
+        onError: (error: Error) => showError(`sent-${candidateId}`, error.message),
+    });
+
     const responseMutation = useMutation({
         mutationFn: async (msg: string) => {
             const res = await api.post(`/api/candidates/${candidateId}/responses`, {
@@ -289,13 +283,13 @@ export default function CandidateDetailsPage() {
         onSuccess: (data) => {
             showSuccess(
                 `intent-${candidateId}-${Date.now()}`,
-                `Intent ${String(data.intent).replace('_', ' ').toUpperCase()} (${(data.confidence * 100).toFixed(1)}%)`,
+                `Reply logged as ${String(data.intent).replace('_', ' ')} (${Math.round(data.confidence * 100)}% sure).`,
             );
             setMessage('');
             refreshCandidate();
             refreshMessages();
         },
-        onError: () => showError(`intent-${candidateId}-${Date.now()}`, 'Classification failed.'),
+        onError: () => showError(`intent-${candidateId}-${Date.now()}`, 'Could not log the reply.'),
     });
 
     const persistCandidate = async (
@@ -600,12 +594,12 @@ export default function CandidateDetailsPage() {
                                 borderRadius: 24,
                                 fontSize: 12,
                                 fontWeight: 600,
-                                background: `${STATUS_COLORS[candidate.status] ?? '#8b8ba7'}20`,
-                                color: STATUS_COLORS[candidate.status] ?? '#8b8ba7',
+                                background: `${stageColor(candidate.status)}20`,
+                                color: stageColor(candidate.status),
                                 textTransform: 'capitalize',
                             }}
                         >
-                            {formatStatus(candidate.status)}
+                            {stageLabel(candidate.status)}
                         </span>
 
                         {candidate.skills.length > 0 && (
@@ -723,15 +717,15 @@ export default function CandidateDetailsPage() {
                             className="btn btn--secondary w-full justify-center"
                             onClick={() => outreachMutation.mutate()}
                             disabled={isOutreaching}
-                            aria-label="Send AI outreach to candidate"
+                            aria-label="Draft outreach for this candidate"
                         >
                             {isOutreaching ? (
                                 <>
-                                    <div className="spinner" /> Sending...
+                                    <div className="spinner" /> Drafting...
                                 </>
                             ) : (
                                 <>
-                                    <Bot size={15} /> Send Outreach
+                                    <Bot size={15} /> Draft Outreach
                                 </>
                             )}
                         </button>
@@ -1074,7 +1068,10 @@ export default function CandidateDetailsPage() {
                                                         marginBottom: 4,
                                                     }}
                                                 >
-                                                    You (AI) - {formatTime(msg.createdAt)}
+                                                    {msg.status === 'pending'
+                                                        ? 'Draft, not sent'
+                                                        : 'Sent by you'}{' '}
+                                                    - {formatTime(msg.sentAt ?? msg.createdAt)}
                                                 </div>
                                                 <div
                                                     style={{
@@ -1089,6 +1086,34 @@ export default function CandidateDetailsPage() {
                                                 >
                                                     {msg.content}
                                                 </div>
+                                                {msg.status === 'pending' && (
+                                                    <div
+                                                        style={{
+                                                            display: 'flex',
+                                                            justifyContent: 'flex-end',
+                                                            gap: 8,
+                                                            marginTop: 8,
+                                                        }}
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn--secondary btn--sm"
+                                                            onClick={() => copyDraft(msg.content)}
+                                                        >
+                                                            <Copy size={13} /> Copy
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn--primary btn--sm"
+                                                            disabled={markSentMutation.isPending}
+                                                            onClick={() =>
+                                                                markSentMutation.mutate(msg._id)
+                                                            }
+                                                        >
+                                                            <Check size={13} /> I sent this
+                                                        </button>
+                                                    </div>
+                                                )}
                                             </div>
                                         ) : msg.role === 'candidate' ? (
                                             <div
@@ -1117,36 +1142,6 @@ export default function CandidateDetailsPage() {
                                                 >
                                                     {msg.content}
                                                 </div>
-                                                {msg.schedulingLink && (
-                                                    <div
-                                                        style={{
-                                                            marginTop: 8,
-                                                            border: '1px solid rgba(124,58,237,0.4)',
-                                                            borderRadius: 12,
-                                                            padding: 10,
-                                                            background: 'rgba(124,58,237,0.08)',
-                                                            display: 'flex',
-                                                            alignItems: 'center',
-                                                            gap: 8,
-                                                        }}
-                                                    >
-                                                        <Calendar
-                                                            size={14}
-                                                            style={{ color: '#a78bfa' }}
-                                                        />
-                                                        <a
-                                                            href={msg.schedulingLink}
-                                                            target="_blank"
-                                                            rel="noreferrer"
-                                                            style={{
-                                                                color: '#a78bfa',
-                                                                fontSize: 12,
-                                                            }}
-                                                        >
-                                                            Scheduling link
-                                                        </a>
-                                                    </div>
-                                                )}
                                             </div>
                                         ) : (
                                             <div
@@ -1180,7 +1175,7 @@ export default function CandidateDetailsPage() {
                             background: 'rgba(255,255,255,0.01)',
                         }}
                     >
-                        {candidate.status === 'contacted' && (
+                        {['contacted', 'responded'].includes(candidate.status) && (
                             <div
                                 style={{
                                     display: 'flex',
@@ -1236,7 +1231,7 @@ export default function CandidateDetailsPage() {
                                 }}
                             >
                                 <Check size={12} color="currentColor" /> Candidate expressed
-                                interest — scheduling link sent
+                                interest. Schedule an interview next.
                             </div>
                         )}
                         {candidate.status === 'not_interested' && (
@@ -1267,12 +1262,12 @@ export default function CandidateDetailsPage() {
                                         responseMutation.mutate(message);
                                     }
                                 }}
-                                placeholder="Type a response. Enter to send, Shift+Enter for newline"
+                                placeholder="Paste the candidate's reply to log it"
                                 rows={1}
                                 disabled={isOutreaching || responseMutation.isPending}
                                 style={{ flex: 1, resize: 'none', fontSize: 13 }}
                                 ref={inputRef}
-                                aria-label="Message input"
+                                aria-label="Candidate reply"
                             />
                             <button
                                 className="btn btn--primary"
@@ -1281,12 +1276,12 @@ export default function CandidateDetailsPage() {
                                 disabled={
                                     responseMutation.isPending || !message.trim() || isOutreaching
                                 }
-                                aria-label="Send message"
+                                aria-label="Log reply"
                             >
                                 {responseMutation.isPending ? (
                                     <div className="spinner" style={{ width: 16, height: 16 }} />
                                 ) : (
-                                    <Send size={16} />
+                                    <Check size={16} />
                                 )}
                             </button>
                         </div>
@@ -1427,22 +1422,5 @@ export default function CandidateDetailsPage() {
                 </aside>
             </div>
         </div>
-    );
-}
-
-function Check({ size, color }: { size: number; color: string }) {
-    return (
-        <svg
-            width={size}
-            height={size}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke={color}
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-        >
-            <polyline points="20 6 9 17 4 12" />
-        </svg>
     );
 }

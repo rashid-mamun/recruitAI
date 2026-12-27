@@ -302,7 +302,8 @@ export interface CandidateComparison {
     scorecard: JobScorecard;
     candidates: Array<{
         candidate: Candidate;
-        evaluation: Evaluation;
+        /** Null until someone evaluates the candidate. */
+        evaluation: Evaluation | null;
     }>;
 }
 
@@ -396,7 +397,6 @@ export interface Message {
     source?: 'ai' | 'fallback';
     intent?: IntentType;
     intentConfidence?: number;
-    schedulingLink?: string;
     sentAt?: string;
     repliedAt?: string;
     createdAt: string;

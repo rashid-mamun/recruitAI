@@ -27,6 +27,8 @@ import type { Candidate, Job } from '@/types';
 
 type TabKey = 'overview' | 'candidates';
 
+const NO_CANDIDATES: Candidate[] = [];
+
 export default function JobDetailsPage() {
     const { jobId } = useParams();
     const queryClient = useQueryClient();
@@ -100,7 +102,7 @@ export default function JobDetailsPage() {
         enabled: !!jobId && tab === 'candidates',
     });
 
-    const candidates: Candidate[] = candidatesData?.data ?? [];
+    const candidates: Candidate[] = candidatesData?.data ?? NO_CANDIDATES;
 
     useEffect(() => {
         if (!candidatesData?.data) return;
@@ -326,7 +328,7 @@ export default function JobDetailsPage() {
             </div>
 
             {tab === 'overview' && (
-                <div className="flex flex-col-mobile gap-6 mt-4">
+                <div className="flex flex-col-mobile stack-tablet gap-6 mt-4">
                     <div className="flex-1 flex flex-col gap-6">
                         {stats && (
                             <div

@@ -19,6 +19,8 @@ import { Comment } from '@/modules/collaboration/comment.model';
 import { Review } from '@/modules/collaboration/review.model';
 import { FileAsset } from '@/modules/files/file-asset.model';
 import { getStorageProvider } from '@/modules/files/storage.provider';
+import { BEFORE_CONTACTED, stageAfterReply } from './candidate.stage';
+import { classifyReplyLocally } from './reply-intent';
 import type {
     CandidateQueryDto,
     GlobalCandidateQueryDto,
@@ -428,7 +430,8 @@ export async function scoreCandidate(
 }
 
 /**
- * Queue candidate for outreach
+ * Queue an outreach draft. Nothing is sent: the recruiter sends the draft and
+ * then records it with markMessageSent.
  */
 export async function sendOutreach(
     candidateId: string,
@@ -454,20 +457,11 @@ export async function sendOutreach(
     if (job.status !== 'active') {
         throw new ConflictError('Resume this role before sending candidate outreach.');
     }
-    if (!['new', 'sourced', 'scored'].includes((candidate as any).status)) {
-        throw new ConflictError('Outreach has already started for this candidate.');
+    if (!BEFORE_CONTACTED.includes((candidate as any).status)) {
+        throw new ConflictError('This candidate has already been contacted.');
     }
 
     const task = await createTask({ type: 'outreach', organizationId, jobId, candidateId });
-
-    if (
-        (candidate as any).status === 'new' ||
-        (candidate as any).status === 'scored' ||
-        (candidate as any).status === 'sourced'
-    ) {
-        await Candidate.findByIdAndUpdate(candidateId, { $set: { status: 'contacted' } });
-        await cacheDel(CacheKeys.candidates(organizationId ?? 'missing', jobId, 1));
-    }
 
     await outreachQueue.add(
         'send-outreach',
@@ -490,7 +484,6 @@ export async function classifyResponse(
     confidence: number;
     reason: string;
     candidateStatus: string;
-    schedulingLink: string | null;
 }> {
     const candidate = await Candidate.findOne({
         _id: candidateId,
@@ -505,7 +498,6 @@ export async function classifyResponse(
             confidence: 0,
             reason: 'Empty message',
             candidateStatus: (candidate as any).status,
-            schedulingLink: null,
         };
     }
 
@@ -550,24 +542,15 @@ export async function classifyResponse(
 
     if (!intentResult) {
         logger.info('classifyResponse: using keyword-based fallback', { candidateId });
-        intentResult = classifyResponseLocally(messageToClassify);
+        intentResult = classifyReplyLocally(messageToClassify);
     }
 
-    let schedulingLink: string | null = null;
-    let newStatus = (candidate as any).status;
-
-    if (intentResult.intent === 'interested') {
-        newStatus = 'interested';
-        schedulingLink = `https://cal.recruitai.app/schedule/${candidateId}`;
-    } else if (intentResult.intent === 'not_interested') {
-        newStatus = 'not_interested';
-    }
+    const newStatus = stageAfterReply((candidate as any).status, intentResult.intent);
 
     await Candidate.findByIdAndUpdate(candidateId, {
         $set: {
             status: newStatus,
             respondedAt: new Date(),
-            ...(newStatus === 'hired' ? { hiredAt: new Date() } : {}),
         },
     });
 
@@ -593,7 +576,6 @@ export async function classifyResponse(
                 status: 'replied',
                 intent: intentResult.intent,
                 intentConfidence: intentResult.confidence,
-                ...(schedulingLink ? { schedulingLink } : {}),
                 repliedAt: new Date(),
             },
         });
@@ -604,8 +586,40 @@ export async function classifyResponse(
         confidence: intentResult.confidence,
         reason: intentResult.reason,
         candidateStatus: newStatus,
-        schedulingLink,
     };
+}
+
+/**
+ * Record that the recruiter sent an outreach draft themselves
+ */
+export async function markMessageSent(
+    candidateId: string,
+    messageId: string,
+    organizationId?: string
+) {
+    const candidate = await Candidate.findOne({
+        _id: candidateId,
+        ...organizationFilter(organizationId),
+    }).lean();
+    if (!candidate) throw new NotFoundError('Candidate');
+
+    const now = new Date();
+    const message = await Message.findOneAndUpdate(
+        { _id: messageId, candidateId, role: 'ai', status: 'pending' },
+        { $set: { status: 'sent', sentAt: now } },
+        { new: true }
+    ).lean();
+    if (!message) throw new NotFoundError('Outreach draft');
+
+    await Candidate.updateOne({ _id: candidateId }, { $set: { contactedAt: now } });
+    await Candidate.updateOne(
+        { _id: candidateId, status: { $in: BEFORE_CONTACTED } },
+        { $set: { status: 'contacted' } }
+    );
+    await cacheDel(
+        CacheKeys.candidates(organizationId ?? 'missing', (candidate as any).jobId.toString(), 1)
+    );
+    return message;
 }
 
 /**
@@ -618,45 +632,4 @@ export async function getCandidateMessages(candidateId: string, organizationId?:
     }).lean();
     if (!candidate) throw new NotFoundError('Candidate');
     return Message.find({ candidateId }).sort({ createdAt: 1 }).lean();
-}
-
-function classifyResponseLocally(message: string): {
-    intent: 'interested' | 'not_interested' | 'maybe';
-    confidence: number;
-    reason: string;
-} {
-    const normalized = message.toLowerCase();
-
-    if (
-        normalized.includes('yes') ||
-        normalized.includes('interested') ||
-        normalized.includes('sure') ||
-        normalized.includes('great') ||
-        normalized.includes('love')
-    ) {
-        return {
-            intent: 'interested',
-            confidence: 0.82,
-            reason: 'Keyword-based fallback classified the reply as interested.',
-        };
-    }
-
-    if (
-        normalized.includes('no') ||
-        normalized.includes('not interested') ||
-        normalized.includes('pass') ||
-        normalized.includes('not looking')
-    ) {
-        return {
-            intent: 'not_interested',
-            confidence: 0.8,
-            reason: 'Keyword-based fallback classified the reply as not interested.',
-        };
-    }
-
-    return {
-        intent: 'maybe',
-        confidence: 0.5,
-        reason: 'Keyword-based fallback could not determine a strong intent.',
-    };
 }

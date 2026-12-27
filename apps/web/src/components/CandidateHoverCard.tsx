@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import ScoreRing from '@/components/ScoreRing';
+import { stageLabel } from '@/utils/stages';
 import type { Candidate } from '@/types';
 
 interface CandidateHoverCardProps {
@@ -13,22 +14,6 @@ function avatarColor(name: string) {
     let h = 0;
     for (const c of name) h = (h * 31 + c.charCodeAt(0)) & 0xffffffff;
     return AVATAR_COLORS[Math.abs(h) % AVATAR_COLORS.length];
-}
-
-function formatStatus(status: string) {
-    const map: Record<string, string> = {
-        sourced: 'new',
-        new: 'new',
-        scored: 'scored',
-        contacted: 'contacted',
-        responded: 'interested',
-        interested: 'interested',
-        scheduling: 'hired',
-        hired: 'hired',
-        rejected: 'not interested',
-        not_interested: 'not interested',
-    };
-    return map[status] || status;
 }
 
 export default function CandidateHoverCard({ candidate, children }: CandidateHoverCardProps) {
@@ -152,7 +137,7 @@ export default function CandidateHoverCard({ candidate, children }: CandidateHov
                     <div style={{ marginTop: 8, fontSize: 11, color: 'var(--color-text-muted)' }}>
                         Status:{' '}
                         <span style={{ color: 'var(--color-text)' }}>
-                            {formatStatus(candidate.status)}
+                            {stageLabel(candidate.status)}
                         </span>
                     </div>
                 </div>

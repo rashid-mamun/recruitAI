@@ -128,7 +128,7 @@ router.post('/candidates/:id/scores', CandidateController.score);
  * @swagger
  * /api/candidates/{id}/outreach:
  *   post:
- *     summary: Generate and queue personalized outreach for a candidate
+ *     summary: Draft personalized outreach for a candidate (nothing is sent)
  *     tags: [Candidates]
  *     security:
  *       - bearerAuth: []
@@ -150,7 +150,7 @@ router.post('/candidates/:id/outreach', CandidateController.sendOutreach);
  * @swagger
  * /api/candidates/{id}/responses:
  *   post:
- *     summary: Simulate and classify a candidate reply
+ *     summary: Log and classify a candidate reply
  *     tags: [Candidates]
  *     security:
  *       - bearerAuth: []
@@ -201,5 +201,6 @@ router.post('/candidates/:id/responses', CandidateController.classifyResponse);
  *         description: Candidate not found
  */
 router.get('/candidates/:id/messages', CandidateController.getMessages);
+router.post('/candidates/:id/messages/:messageId/sent', CandidateController.markMessageSent);
 
 export { router as candidateRouter };

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Plus } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createJob, updateJob } from '@/services/api';
@@ -114,7 +115,8 @@ export default function JobSlideOver({ isOpen, onClose, editJob }: JobSlideOverP
 
     if (!isOpen) return null;
 
-    return (
+    // Rendered on body: inside the page the top bar would cover the panel.
+    return createPortal(
         <>
             {/* Overlay */}
             <div
@@ -421,6 +423,7 @@ export default function JobSlideOver({ isOpen, onClose, editJob }: JobSlideOverP
                     </button>
                 </div>
             </div>
-        </>
+        </>,
+        document.body,
     );
 }
