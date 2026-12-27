@@ -221,7 +221,7 @@ Preview delivery needs no external service and will not fail deployment because 
 EMAIL_DELIVERY_MODE=preview
 ```
 
-Preview mode records delivery previews but does not send to real inboxes. For real delivery:
+Preview mode records delivery previews but does not send to real inboxes. Password reset needs real delivery, so in production it stays unavailable until SMTP is set up. In development the reset link is printed in the API log. For real delivery:
 
 ```env
 EMAIL_DELIVERY_MODE=smtp

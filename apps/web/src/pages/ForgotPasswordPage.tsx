@@ -6,7 +6,6 @@ import { requestPasswordReset } from '@/services/auth';
 export default function ForgotPasswordPage() {
     const [email, setEmail] = useState('');
     const [message, setMessage] = useState('');
-    const [devToken, setDevToken] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -14,12 +13,10 @@ export default function ForgotPasswordPage() {
         event.preventDefault();
         setError('');
         setMessage('');
-        setDevToken('');
         setLoading(true);
         try {
             const result = await requestPasswordReset(email);
             setMessage(result.message);
-            if (result.resetToken) setDevToken(result.resetToken);
         } catch (err: any) {
             setError(err?.message || 'Password reset request failed.');
         } finally {
@@ -62,12 +59,6 @@ export default function ForgotPasswordPage() {
                         {loading ? <div className="spinner" /> : 'Send reset link'}
                     </button>
                 </form>
-
-                {devToken && (
-                    <div className="auth-google-missing" style={{ wordBreak: 'break-all' }}>
-                        Dev reset token: {devToken}
-                    </div>
-                )}
 
                 <div className="auth-footer">
                     <Link className="auth-toggle-link" to="/login">

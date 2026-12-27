@@ -93,9 +93,7 @@ export async function switchWorkspace(organizationId: string): Promise<User> {
     return normalizeUser(payload);
 }
 
-export async function requestPasswordReset(
-    email: string,
-): Promise<{ message: string; resetToken?: string }> {
+export async function requestPasswordReset(email: string): Promise<{ message: string }> {
     const res = await api.post('/api/auth/password-reset/request', { email });
     return res.data?.data;
 }

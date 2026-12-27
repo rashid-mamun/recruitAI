@@ -33,6 +33,7 @@ jest.mock('@/services/email.service', () => ({
     sendTaskCompletedEmail: jest.fn(),
     sendTaskFailedEmail: jest.fn(),
     sendPublicLeadEmail: jest.fn(),
+    isEmailDeliveryConfigured: jest.fn(() => false),
     sendPasswordResetEmail: jest.fn(),
     sendTransactionalEmail: jest.fn().mockResolvedValue({ provider: 'preview' }),
 }));

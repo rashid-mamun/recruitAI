@@ -9,7 +9,7 @@ import {
     ensureDefaultOrganization,
     createDefaultOrganizationForUser,
 } from '@/modules/organizations/organization.service';
-import { sendPasswordResetEmail } from '@/services/email.service';
+import { isEmailDeliveryConfigured, sendPasswordResetEmail } from '@/services/email.service';
 import type { RegisterDto, LoginDto, GoogleLoginDto } from './auth.schema';
 import type { IOrganization } from '@/types';
 import { Membership } from '@/modules/organizations/membership.model';
@@ -295,12 +295,25 @@ export async function logout(refreshToken?: string, userId?: string): Promise<vo
     }
 }
 
-export async function requestPasswordReset(email: string): Promise<{ resetToken?: string }> {
+/**
+ * Email a reset link. The token must never reach the HTTP response: whoever
+ * asks for a reset is not necessarily the owner of the account.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+    // Checked before the user lookup so the answer is the same for every address.
+    if (env.NODE_ENV === 'production' && !isEmailDeliveryConfigured()) {
+        throw new AppError(
+            'Password reset is unavailable because email is not set up. Contact your administrator.',
+            503,
+            'EMAIL_NOT_CONFIGURED'
+        );
+    }
+
     const user = await User.findOne({ email: email.toLowerCase() }).select(
         '+resetPasswordTokenHash +resetPasswordExpiresAt'
     );
 
-    if (!user) return {};
+    if (!user) return;
 
     const resetToken = crypto.randomBytes(32).toString('base64url');
     user.resetPasswordTokenHash = hashRefreshToken(resetToken);
@@ -312,9 +325,6 @@ export async function requestPasswordReset(email: string): Promise<{ resetToken?
         name: user.name,
         resetUrl: `${env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(resetToken)}`,
     });
-
-    if (env.NODE_ENV === 'production' && env.EMAIL_DELIVERY_MODE !== 'preview') return {};
-    return { resetToken };
 }
 
 export async function confirmPasswordReset(token: string, password: string): Promise<void> {

@@ -20,6 +20,10 @@ function getTransporter(): Transporter {
     return transporter;
 }
 
+export function isEmailDeliveryConfigured(): boolean {
+    return env.EMAIL_DELIVERY_MODE === 'smtp' && !!env.SMTP_HOST;
+}
+
 export async function sendTransactionalEmail(payload: {
     to: string;
     subject: string;
@@ -201,7 +205,14 @@ export async function sendPasswordResetEmail(payload: {
     resetUrl: string;
 }): Promise<void> {
     if (env.EMAIL_DELIVERY_MODE === 'preview' || !env.SMTP_HOST) {
-        logger.debug('EmailService: SMTP not configured — skipping password reset email');
+        // The link grants account access, so it is only ever printed on a developer machine.
+        if (env.NODE_ENV === 'development') {
+            logger.info(
+                `EmailService: password reset link (development only): ${payload.resetUrl}`
+            );
+        } else {
+            logger.warn('EmailService: email is not set up, password reset email not sent');
+        }
         return;
     }
 

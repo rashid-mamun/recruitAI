@@ -87,12 +87,11 @@ export const logout = asyncHandler(async (req: Request, res: Response) => {
 
 export const requestPasswordReset = asyncHandler(async (req: Request, res: Response) => {
     const dto = passwordResetRequestSchema.parse(req.body);
-    const result = await AuthService.requestPasswordReset(dto.email);
+    await AuthService.requestPasswordReset(dto.email);
     res.json({
         success: true,
         data: {
             message: 'If that email exists, password reset instructions have been sent.',
-            ...result,
         },
     });
 });

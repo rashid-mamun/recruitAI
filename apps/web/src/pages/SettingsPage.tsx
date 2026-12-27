@@ -625,7 +625,9 @@ export default function SettingsPage() {
                                     })
                                 }
                             >
-                                <option value="owner">Owner</option>
+                                <option value="owner" disabled={user?.workspaceRole !== 'owner'}>
+                                    Owner
+                                </option>
                                 <option value="admin">Admin</option>
                                 <option value="recruiter">Recruiter</option>
                                 <option value="interviewer">Interviewer</option>

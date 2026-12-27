@@ -101,6 +101,15 @@ export async function acceptInvite(token: string, userId: string): Promise<IMemb
 
     if (!membership) throw new AppError('Invalid or expired invite', 400, 'INVALID_INVITE');
 
+    const user = await User.findById(userId).select('email').lean();
+    if (membership.invitedEmail && user?.email?.toLowerCase() !== membership.invitedEmail) {
+        throw new AppError(
+            'This invite was sent to a different email address',
+            403,
+            'INVITE_EMAIL_MISMATCH'
+        );
+    }
+
     membership.userId = new mongoose.Types.ObjectId(userId) as any;
     membership.status = 'active';
     membership.inviteTokenHash = null;
@@ -120,9 +129,32 @@ export async function updateMember(
     membershipId: string,
     dto: UpdateMemberDto
 ): Promise<IMembership> {
-    await requireManageAccess(userId, organizationId, true);
+    const actor = await requireManageAccess(userId, organizationId, true);
     const membership = await Membership.findOne({ _id: membershipId, organizationId });
     if (!membership) throw new NotFoundError('Membership');
+
+    if ((membership.role === 'owner' || dto.role === 'owner') && actor.role !== 'owner') {
+        throw new AppError('Only an owner can add or change an owner', 403, 'FORBIDDEN');
+    }
+    // A pending token means the person never accepted, so an admin cannot accept for them.
+    const invitePending = await Membership.exists({
+        _id: membership._id,
+        inviteTokenHash: { $ne: null },
+    });
+    if (invitePending && (dto.status === 'active' || dto.role === 'owner')) {
+        throw new AppError('This invite has not been accepted yet', 400, 'INVITE_NOT_ACCEPTED');
+    }
+    if (membership.role === 'owner' && dto.role && dto.role !== 'owner') {
+        const otherOwners = await Membership.countDocuments({
+            organizationId,
+            _id: { $ne: membership._id },
+            role: 'owner',
+            status: 'active',
+        });
+        if (otherOwners === 0) {
+            throw new AppError('A workspace needs at least one owner', 400, 'OWNER_REQUIRED');
+        }
+    }
 
     if (membership.role === 'owner' && dto.status === 'disabled') {
         throw new AppError('Owner membership cannot be disabled', 400, 'OWNER_REQUIRED');

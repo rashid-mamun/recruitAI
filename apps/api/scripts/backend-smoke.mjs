@@ -425,27 +425,18 @@ async function main() {
         refreshToken = owner.refreshToken;
 
         await check('POST /api/auth/password-reset/request', async () => {
-            const { body } = await http('POST', '/api/auth/password-reset/request', {
+            // 503 is the expected answer from a production server without SMTP.
+            await http('POST', '/api/auth/password-reset/request', {
                 body: { email: owner.user.email },
-                validate: payload => {
-                    const data = assertApiEnvelope(payload, 'password reset request response');
-                    assertString(data.message, 'password reset request data.message');
-                },
+                expected: [200, 503],
+                apiContract: false,
+                validate: payload =>
+                    assert(
+                        !payload?.data?.resetToken,
+                        'password reset response must not contain the reset token'
+                    ),
             });
-            const resetToken = dataOf(body).resetToken;
-            if (resetToken) {
-                await http('POST', '/api/auth/password-reset/confirm', {
-                    body: { token: resetToken, password: 'NewPassword123!' },
-                    validate: payload => assertString(assertApiEnvelope(payload, 'password reset confirm response').message, 'password reset confirm message'),
-                });
-                const login = await http('POST', '/api/auth/login', {
-                    body: { email: owner.user.email, password: 'NewPassword123!' },
-                    validate: payload => assertAuthPayload(payload, 'password-reset login response'),
-                });
-                token = assertAuthPayload(login.body, 'password-reset login response').token;
-                refreshToken = assertAuthPayload(login.body, 'password-reset login response').refreshToken;
-            }
-            return resetToken ? 'request+confirm' : 'request-only';
+            return 'request-only';
         });
 
         await check('POST /api/auth/login', async () => {
