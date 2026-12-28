@@ -6,6 +6,7 @@ import { Message } from '@/modules/candidates/message.model';
 import { StageChange } from '@/modules/candidates/stage-change.model';
 import { Comment } from '@/modules/collaboration/comment.model';
 import { EmailDelivery } from '@/modules/communications/email-delivery.model';
+import { HiringDecision } from '@/modules/decisions/hiring-decision.model';
 import { Interview } from '@/modules/interviews/interview.model';
 import { Job } from '@/modules/jobs/job.model';
 import { Offer } from '@/modules/offers/offer.model';
@@ -286,6 +287,16 @@ describe('Timeline', () => {
         const seen = await emails(viewer.token);
         expect(seen).toContain('Hello Rahim');
         expect(seen).not.toMatch(/old-key|secret-key|You accepted/);
+
+        const decisions = `/api/jobs/${job._id}/decisions`;
+        await HiringDecision.create({
+            ...about,
+            decision: 'offer',
+            reason: 'Offer sent: QA Engineer',
+            decidedBy: userId,
+        });
+        expect((await call(token, 'get', decisions)).body.data).toHaveLength(1);
+        expect((await call(viewer.token, 'get', decisions)).body.data).toHaveLength(0);
 
         const asked = await read(interviewer.token);
         for (const kind of ['reply', 'offer_sent', 'offer_declined', 'stage']) {

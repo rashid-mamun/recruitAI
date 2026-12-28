@@ -2688,12 +2688,23 @@ img.company-logo--large {
         font-size: 24px;
     }
 
-    .facts a,
     .quiet-link,
     .tap,
-    summary.tap {
+    .site__foot a {
         display: inline-flex;
         align-items: center;
         min-height: 40px;
+    }
+
+    /* These keep their own place in the text, so only the area to press grows. */
+    .facts a {
+        display: inline-block;
+        margin-block: -10px;
+        padding-block: 10px;
+    }
+
+    summary.tap {
+        display: list-item;
+        padding-block: 10px;
     }
 }
