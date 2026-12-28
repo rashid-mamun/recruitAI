@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { asyncHandler, AppError } from '@/middleware/errorHandler';
 import { getAuthUser } from '@/utils/tenant';
+import { secretsMatch } from '@/utils/secrets';
 import { env } from '@/config/env';
 import { recordAuditLog } from '@/modules/audit/audit.service';
 import { deliveryEventSchema, sendEmailSchema, templateSchema } from './communication.schema';
@@ -57,12 +58,13 @@ export const listDeliveries = asyncHandler(async (req: Request, res: Response) =
         success: true,
         data: await service.listDeliveries(
             getAuthUser(req).organizationId!,
-            req.params.candidateId
+            req.params.candidateId,
+            getAuthUser(req).workspaceRole
         ),
     });
 });
 export const deliveryWebhook = asyncHandler(async (req: Request, res: Response) => {
-    if (!env.EMAIL_WEBHOOK_SECRET || req.headers['x-webhook-secret'] !== env.EMAIL_WEBHOOK_SECRET) {
+    if (!secretsMatch(req.headers['x-webhook-secret'], env.EMAIL_WEBHOOK_SECRET)) {
         throw new AppError('Invalid webhook signature', 401, 'INVALID_WEBHOOK_SIGNATURE');
     }
     const dto = deliveryEventSchema.parse(req.body);
@@ -79,10 +81,22 @@ export const sendInterviewInvite = asyncHandler(async (req: Request, res: Respon
     );
     await recordAuditLog({
         req,
-        action: 'interview.invite_sent',
+        action: data.sent ? 'interview.invite_sent' : 'interview.invite_previewed',
         resourceType: 'interview',
         resourceId: req.params.id,
         after: { deliveryId: data.delivery._id },
     });
     res.status(201).json({ success: true, data });
+});
+
+export const cancelInterview = asyncHandler(async (req: Request, res: Response) => {
+    const auth = getAuthUser(req);
+    const data = await service.cancelInterview(auth.organizationId!, auth.userId!, req.params.id);
+    await recordAuditLog({
+        req,
+        action: 'interview.cancelled',
+        resourceType: 'interview',
+        resourceId: req.params.id,
+    });
+    res.json({ success: true, data });
 });

@@ -2,6 +2,9 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { recordAuditLog } from '@/modules/audit/audit.service';
 import * as CandidateService from './candidate.service';
+import { getTimeline } from './candidate.timeline';
+import * as CandidateIntake from './candidate.intake';
+import { candidatesCsv } from './candidate.export';
 import {
     candidateQuerySchema,
     globalCandidateQuerySchema,
@@ -9,6 +12,9 @@ import {
     outreachBodySchema,
     responseBodySchema,
     mergeCandidateSchema,
+    createCandidateSchema,
+    importCandidatesSchema,
+    resumeFileSchema,
 } from './candidate.schema';
 import { getAuthUser } from '@/utils/tenant';
 
@@ -42,6 +48,53 @@ export const listAllCandidates = asyncHandler(async (req: Request, res: Response
     });
 });
 
+export const createCandidate = asyncHandler(async (req: Request, res: Response) => {
+    const dto = createCandidateSchema.parse(req.body);
+    const candidate = await CandidateIntake.createCandidate(dto, actor(req));
+    await recordAuditLog({
+        req,
+        action: 'candidate.created',
+        resourceType: 'candidate',
+        resourceId: String(candidate._id),
+        after: { jobId: dto.jobId, source: candidate.source },
+    });
+    res.status(201).json({ success: true, data: candidate });
+});
+
+export const readResume = asyncHandler(async (req: Request, res: Response) => {
+    const data = await CandidateIntake.readResume(resumeFileSchema.parse(req.body));
+    res.json({ success: true, data });
+});
+
+export const importCandidates = asyncHandler(async (req: Request, res: Response) => {
+    const dto = importCandidatesSchema.parse(req.body);
+    const data = await CandidateIntake.importCandidates(req.params.jobId, dto, actor(req));
+    if (data.added > 0) {
+        await recordAuditLog({
+            req,
+            action: 'candidate.imported',
+            resourceType: 'job',
+            resourceId: req.params.jobId,
+            after: { added: data.added },
+        });
+    }
+    res.status(dto.preview ? 200 : 201).json({ success: true, data });
+});
+
+export const exportCandidatesCsv = asyncHandler(async (req: Request, res: Response) => {
+    const query = globalCandidateQuerySchema.parse(req.query);
+    const csv = await candidatesCsv(query, getAuthUser(req).organizationId!);
+    await recordAuditLog({ req, action: 'candidate.list_exported', resourceType: 'candidate' });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="candidates.csv"');
+    res.send(csv);
+});
+
+const actor = (req: Request) => {
+    const { organizationId, userId } = getAuthUser(req);
+    return { organizationId: organizationId!, userId: userId! };
+};
+
 /**
  * Get candidate by ID
  */
@@ -51,6 +104,16 @@ export const getById = asyncHandler(async (req: Request, res: Response) => {
         getAuthUser(req).organizationId
     );
     res.json({ success: true, data: candidate });
+});
+
+export const timeline = asyncHandler(async (req: Request, res: Response) => {
+    const { organizationId, userId, workspaceRole } = getAuthUser(req);
+    const data = await getTimeline(req.params.id, {
+        organizationId: organizationId!,
+        userId: userId!,
+        role: workspaceRole,
+    });
+    res.json({ success: true, data });
 });
 
 export const listDuplicates = asyncHandler(async (req: Request, res: Response) => {
@@ -83,6 +146,12 @@ export const exportCandidate = asyncHandler(async (req: Request, res: Response) 
         req.params.id,
         getAuthUser(req).organizationId!
     );
+    await recordAuditLog({
+        req,
+        action: 'candidate.exported',
+        resourceType: 'candidate',
+        resourceId: req.params.id,
+    });
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="candidate-${req.params.id}.json"`);
     res.json({ success: true, data });
@@ -167,6 +236,18 @@ export const sendOutreach = asyncHandler(async (req: Request, res: Response) => 
         getAuthUser(req).organizationId
     );
     res.status(202).json({ success: true, data: result });
+});
+
+/**
+ * Record that an outreach draft was sent by the recruiter
+ */
+export const markMessageSent = asyncHandler(async (req: Request, res: Response) => {
+    const message = await CandidateService.markMessageSent(
+        req.params.id,
+        req.params.messageId,
+        getAuthUser(req).organizationId
+    );
+    res.json({ success: true, data: message });
 });
 
 /**

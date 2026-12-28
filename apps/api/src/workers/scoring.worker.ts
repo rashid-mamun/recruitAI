@@ -6,10 +6,11 @@ import { AiFactory } from '@/services/ai/ai.factory';
 import { groqProvider } from '@/services/ai/providers/groq.provider';
 import { smartAiRetry } from '@/utils/smartRetry';
 import { Candidate } from '@/modules/candidates/candidate.model';
+import { BEFORE_SCORED } from '@/modules/candidates/candidate.stage';
 import { Job as JobModel } from '@/modules/jobs/job.model';
 import { cacheGet, cacheSet, cacheDel, CacheKeys, CacheTTL } from '@/config/redis';
 import { markProcessing, markCompleted, markFailed } from '@/modules/tasks/task.service';
-import { sendTaskCompletedEmail, sendTaskFailedEmail } from '@/services/email.service';
+import { sendTaskFailedEmail } from '@/services/email.service';
 import { NotFoundError } from '@/middleware/errorHandler';
 import type { ScoringJobData } from '@/queues';
 import type { ICandidateScore } from '@/types';
@@ -140,8 +141,12 @@ export function startScoringWorker(): Worker {
             await job.updateProgress(80);
 
             await Candidate.findByIdAndUpdate(candidateId, {
-                $set: { score: scoreObj, status: 'scored', scoredAt: new Date() },
+                $set: { score: scoreObj, scoredAt: new Date() },
             });
+            await Candidate.updateOne(
+                { _id: candidateId, status: { $in: BEFORE_SCORED } },
+                { $set: { status: 'scored' } }
+            );
 
             await cacheSet(
                 cacheKey,
@@ -151,12 +156,6 @@ export function startScoringWorker(): Worker {
 
             await markCompleted(taskId, { score: scoreObj, fromCache: false });
             await job.updateProgress(100);
-
-            await sendTaskCompletedEmail({
-                taskType: 'scoring',
-                taskId,
-                result: { candidateId, score: scoreObj.value, fromCache: false },
-            });
 
             logger.info('ScoringWorker: completed', { candidateId, score: scoreObj.value });
             return scoreObj;
@@ -265,7 +264,7 @@ function calculateFallbackScore(
 
     return {
         score: Math.min(Math.max(score, 0), 100),
-        reasoning: `[Rule-based] ${strengths.join('. ') || weaknesses.join('. ') || 'Basic profile evaluated'}.`,
+        reasoning: `${strengths.join('. ') || weaknesses.join('. ') || 'Basic profile evaluated'}.`,
         strengths,
         weaknesses,
     };

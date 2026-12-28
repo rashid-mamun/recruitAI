@@ -43,6 +43,10 @@ const JobSchema = new Schema<IJobDocument>(
             type: [String],
             default: [],
         },
+        /** Shown on the careers page, where anyone can apply. */
+        isPublic: { type: Boolean, default: false },
+        publishedAt: { type: Date, default: null },
+        publishedBy: { type: String, default: null },
         deletedAt: {
             type: Date,
             default: null,
@@ -60,9 +64,9 @@ JobSchema.index({ organizationId: 1, status: 1, createdAt: -1 });
 JobSchema.index({ createdAt: -1 });
 JobSchema.index({ title: 'text', description: 'text' });
 
-JobSchema.pre(/^find/, function (this: mongoose.Query<unknown, IJobDocument>, next) {
-    this.where({ deletedAt: null });
-    next();
+JobSchema.pre(/^find/, function (this: mongoose.Query<unknown, IJobDocument>) {
+    // Archived roles stay out of every query that does not ask for them.
+    if (this.getFilter().deletedAt === undefined) this.where({ deletedAt: null });
 });
 
 export const Job = mongoose.model<IJobDocument>('Job', JobSchema);

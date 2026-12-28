@@ -14,8 +14,12 @@ const redisConfig = {
 export const createRedisConnection = () => {
     if (env.REDIS_URL) return new Redis(env.REDIS_URL, redisConfig);
     if (env.REDIS_SOCKET) {
-        const { host: _host, port: _port, ...socketConfig } = redisConfig;
-        return new Redis({ ...socketConfig, path: env.REDIS_SOCKET });
+        return new Redis({
+            ...redisConfig,
+            host: undefined,
+            port: undefined,
+            path: env.REDIS_SOCKET,
+        });
     }
     return new Redis(redisConfig);
 };
@@ -58,8 +62,6 @@ export async function cacheDelPattern(pattern: string): Promise<void> {
 export const CacheKeys = {
     score: (candidateId: string, jobId: string) => `score:${candidateId}:${jobId}`,
     job: (organizationId: string, jobId: string) => `org:${organizationId}:job:${jobId}`,
-    candidates: (organizationId: string, jobId: string, page: number) =>
-        `org:${organizationId}:candidates:${jobId}:page:${page}`,
     queueStats: () => `queue-stats`,
     intent: (msgHash: string) => `intent:${msgHash}`,
 };

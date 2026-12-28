@@ -61,6 +61,29 @@ export function errorHandler(err: Error, req: Request, res: Response, _next: Nex
         return;
     }
 
+    if (err.name === 'CastError' || err.name === 'BSONError') {
+        res.status(400).json({
+            success: false,
+            error: 'That link or ID is not valid',
+            code: 'INVALID_ID',
+        });
+        return;
+    }
+
+    // Body parser errors: malformed JSON, or a body over the size limit.
+    const { type, status } = err as Error & { type?: string; status?: number };
+    if (type === 'entity.parse.failed' || type === 'entity.too.large') {
+        res.status(status ?? 400).json({
+            success: false,
+            error:
+                type === 'entity.too.large'
+                    ? 'That file or text is too large'
+                    : 'The request could not be read',
+            code: type === 'entity.too.large' ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON',
+        });
+        return;
+    }
+
     if ((err as any).code === 11000) {
         res.status(409).json({
             success: false,

@@ -3,24 +3,7 @@ import type { User } from '@/types';
 
 const TOKEN_KEY = 'recruit-ai-token';
 const LEGACY_TOKEN_KEY = 'token';
-export const REFRESH_TOKEN_KEY = 'recruit-ai-refresh-token';
-
-function normalizeUser(payload: any): User {
-    const user = payload?.user ?? payload?.data?.user ?? payload?.data ?? payload ?? null;
-    if (!user) {
-        return { id: '', name: '', email: '' } as User;
-    }
-
-    return {
-        id: user.id || user._id || '',
-        name: user.name || '',
-        email: user.email || '',
-        role: user.role,
-        workspaceRole: user.workspaceRole,
-        defaultOrganizationId: user.defaultOrganizationId ?? null,
-        organization: user.organization ?? null,
-    };
-}
+const REFRESH_TOKEN_KEY = 'recruit-ai-refresh-token';
 
 export function getToken(): string | null {
     const token = localStorage.getItem(TOKEN_KEY) || localStorage.getItem(LEGACY_TOKEN_KEY);
@@ -31,71 +14,36 @@ export function getToken(): string | null {
     return token;
 }
 
-export function isAuthenticated(): boolean {
-    return !!getToken();
+function keepTokens(payload: { token?: string; refreshToken?: string }) {
+    if (!payload?.token) throw new Error('Sign-in failed. Please try again.');
+    localStorage.setItem(TOKEN_KEY, payload.token);
+    if (payload.refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, payload.refreshToken);
 }
 
-export async function login(email: string, password: string): Promise<User> {
-    const res = await api.post('/api/auth/login', { email, password });
-    const token = res.data?.token ?? res.data?.data?.token;
-    const refreshToken = res.data?.refreshToken ?? res.data?.data?.refreshToken;
-    const user = normalizeUser(res.data);
+const signInWith = async (path: string, body: unknown) => {
+    const { data } = await api.post(`/api/auth/${path}`, body);
+    keepTokens(data.data ?? data);
+};
 
-    if (!token) {
-        throw new Error('Authentication failed');
-    }
-
-    localStorage.setItem(TOKEN_KEY, token);
-    if (refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-    return user;
-}
-
-export async function register(name: string, email: string, password: string): Promise<User> {
-    const res = await api.post('/api/auth/register', { name, email, password });
-    const token = res.data?.token ?? res.data?.data?.token;
-    const refreshToken = res.data?.refreshToken ?? res.data?.data?.refreshToken;
-    const user = normalizeUser(res.data);
-
-    if (!token) {
-        throw new Error('Registration failed');
-    }
-
-    localStorage.setItem(TOKEN_KEY, token);
-    if (refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-    return user;
-}
-
-export async function loginWithGoogle(credential: string): Promise<User> {
-    const res = await api.post('/api/auth/google', { credential });
-    const token = res.data?.token ?? res.data?.data?.token;
-    const refreshToken = res.data?.refreshToken ?? res.data?.data?.refreshToken;
-    const user = normalizeUser(res.data);
-
-    if (!token) {
-        throw new Error('Google authentication failed');
-    }
-
-    localStorage.setItem(TOKEN_KEY, token);
-    if (refreshToken) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
-    return user;
-}
+export const login = (email: string, password: string) => signInWith('login', { email, password });
+export const loginWithGoogle = (credential: string) => signInWith('google', { credential });
+/** With an invite the new account joins that workspace instead of getting its own. */
+export const register = (dto: {
+    name: string;
+    email: string;
+    password: string;
+    inviteToken?: string;
+}) => signInWith('register', dto);
+export const switchWorkspace = (organizationId: string) =>
+    signInWith('switch-workspace', { organizationId });
 
 export async function getMe(): Promise<User> {
-    const res = await api.get('/api/auth/me');
-    return normalizeUser(res.data);
+    const { data } = await api.get('/api/auth/me');
+    const user = data.data?.user ?? data.data ?? data.user;
+    return { ...user, id: user.id ?? user._id };
 }
 
-export async function switchWorkspace(organizationId: string): Promise<User> {
-    const res = await api.post('/api/auth/switch-workspace', { organizationId });
-    const payload = res.data?.data;
-    localStorage.setItem(TOKEN_KEY, payload.token);
-    localStorage.setItem(REFRESH_TOKEN_KEY, payload.refreshToken);
-    return normalizeUser(payload);
-}
-
-export async function requestPasswordReset(
-    email: string,
-): Promise<{ message: string; resetToken?: string }> {
+export async function requestPasswordReset(email: string): Promise<{ message: string }> {
     const res = await api.post('/api/auth/password-reset/request', { email });
     return res.data?.data;
 }
@@ -103,6 +51,9 @@ export async function requestPasswordReset(
 export async function confirmPasswordReset(token: string, password: string): Promise<void> {
     await api.post('/api/auth/password-reset/confirm', { token, password });
 }
+
+export const sendVerification = () => api.post('/api/auth/verify-email/send');
+export const verifyEmail = (key: string) => api.post('/api/auth/verify-email', { key });
 
 export async function logout(redirect = true) {
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);

@@ -1,30 +1,45 @@
 import axios from 'axios';
+import { saveBlob, toUpload } from '@/utils/files';
 import type {
-    Job,
-    Candidate,
-    Message,
     ApiSuccess,
-    JobStats,
-    Interview,
-    InterviewAnalysis,
-    TranscriptSegment,
-    JobScorecard,
-    ScorecardCompetency,
-    Evaluation,
+    AuditLog,
+    Booking,
+    Candidate,
     CandidateComparison,
     CandidateReport,
+    CandidateTimeline,
+    CareersInfo,
+    CareersSettings,
+    Clash,
     CollaborationResourceType,
     Comment,
-    Review,
-    AuditLog,
-    FileAsset,
-    Membership,
-    Organization,
-    HiringAnalytics,
-    HiringDecision,
     CommunicationTemplate,
     EmailDelivery,
+    Evaluation,
+    FileAsset,
+    HiringAnalytics,
+    HiringDecision,
+    ImportResult,
+    Integrations,
+    Interview,
+    InterviewAnalysis,
+    InvitePreview,
+    Job,
+    JobScorecard,
+    JobStats,
+    Membership,
+    Message,
+    Offer,
+    OfferView,
+    OpenRole,
+    Organization,
+    PaginatedResponse,
+    Review,
+    ScorecardCompetency,
     ScorecardTemplate,
+    StageReportRow,
+    TodayData,
+    TranscriptSegment,
 } from '@/types';
 
 const TOKEN_KEY = 'recruit-ai-token';
@@ -35,80 +50,56 @@ function getToken(): string | null {
     return localStorage.getItem(TOKEN_KEY) || localStorage.getItem(LEGACY_TOKEN_KEY);
 }
 
-function handleUnauthorized() {
+/** Sign-in address that brings the person back to where they were. */
+export function loginPath(): string {
+    const here = window.location.pathname + window.location.search;
+    return here === '/' || here.startsWith('/login')
+        ? '/login'
+        : `/login?next=${encodeURIComponent(here)}`;
+}
+
+export function handleUnauthorized() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(LEGACY_TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
-    if (window.location.pathname !== '/login') {
-        window.location.href = '/login';
+    if (window.location.pathname !== '/login') window.location.href = loginPath();
+}
+
+export class ApiError extends Error {
+    constructor(
+        message: string,
+        readonly status?: number,
+        readonly code?: string,
+    ) {
+        super(message);
     }
 }
 
-function getFriendlyErrorMessage(error: any): string {
-    const status = error.response?.status;
-    const code = error.response?.data?.code;
-    const raw = String(error.response?.data?.error ?? error.message ?? '').toLowerCase();
-    const requestUrl = String(error.config?.url ?? '');
+function toApiError(error: any): ApiError {
+    if (error instanceof ApiError) return error;
+    const { status, data } = error.response ?? {};
+    return new ApiError(errorMessage(error), status, data?.code);
+}
 
+function errorMessage(error: any): string {
     if (!error.response) {
-        return 'Unable to connect. Please check your internet connection and try again.';
+        return 'The server did not answer. Check your connection and try again.';
     }
-
-    if (code === 'AUTH_PROVIDER_UNAVAILABLE' || raw.includes('google sign-in is not configured')) {
-        return 'Google sign-in is temporarily unavailable. Please use email and password.';
-    }
-
-    if (code === 'GOOGLE_AUTH_FAILED' || raw.includes('google credential')) {
-        return 'Google sign-in failed. Please try again or use email and password.';
-    }
-
-    if (code === 'AUTH_PROVIDER_CONFLICT') {
-        return (
-            error.response?.data?.error ??
-            'This email already uses password sign-in. Please sign in with email and password.'
-        );
-    }
-
-    if (code === 'GOOGLE_IDENTITY_MISMATCH') {
-        return 'This Google identity does not match the existing account.';
-    }
-
-    if (status === 401) {
-        if (requestUrl.includes('/api/auth/login')) {
-            return error.response?.data?.error ?? 'Incorrect email or password.';
-        }
-        if (requestUrl.includes('/api/auth/google')) {
-            return error.response?.data?.error ?? 'Google sign-in failed.';
-        }
-        return 'Your session has expired. Please sign in again.';
-    }
-
-    if (status === 403) {
-        return 'You do not have permission to perform this action.';
-    }
-
-    if (status === 404) {
-        return 'We could not find what you were looking for.';
-    }
-
-    if (status === 409) {
-        return 'This item already exists.';
-    }
-
-    if (status === 429) {
-        return 'Too many requests. Please wait a moment and try again.';
-    }
-
-    if (status >= 500) {
-        return 'Something went wrong on our side. Please try again.';
-    }
-
-    return error.response?.data?.error ?? error.message ?? 'An unexpected error occurred.';
+    const { status, data } = error.response;
+    const isSignIn = /\/api\/auth\/(login|google)/.test(String(error.config?.url));
+    if (status === 401 && !isSignIn) return 'Your session has expired. Please sign in again.';
+    if (status === 429) return 'Too many tries. Wait a few minutes and try again.';
+    // Our own errors carry a code and a sentence written for people.
+    if (data?.code && data.code !== 'INTERNAL_ERROR' && data.error) return data.error;
+    if (status === 401) return 'The email or password is wrong.';
+    if (status === 404) return 'This was not found. It may have been deleted.';
+    return 'Something went wrong on our side. Please try again.';
 }
 
 export const api = axios.create({
     baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
-    timeout: 30_000,
+    // A free server sleeps when nobody uses it and takes about a minute to start again.
+    timeout: 90_000,
     headers: { 'Content-Type': 'application/json' },
 });
 
@@ -131,34 +122,44 @@ api.interceptors.request.use(
 // ─── Response interceptor ─────────
 let refreshPromise: Promise<string | null> | null = null;
 
-async function refreshAccessToken(): Promise<string | null> {
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (!refreshToken) return null;
+/**
+ * Get a new access token after `failedToken` was refused. A refresh token works
+ * once, so tabs take turns: the first one refreshes and the rest use its result.
+ */
+export function refreshAccessToken(failedToken: string | null): Promise<string | null> {
+    refreshPromise ??= withRefreshLock(async () => {
+        const current = getToken();
+        if (current && current !== failedToken) return current;
 
-    refreshPromise ??= axios
-        .post(
-            '/api/auth/refresh',
-            { refreshToken },
-            {
-                baseURL: api.defaults.baseURL,
-                timeout: 30_000,
-                headers: { 'Content-Type': 'application/json' },
-            },
-        )
-        .then((res) => {
-            const nextToken = res.data?.token ?? res.data?.data?.token;
-            const nextRefreshToken = res.data?.refreshToken ?? res.data?.data?.refreshToken;
-            if (!nextToken || !nextRefreshToken) return null;
-            localStorage.setItem(TOKEN_KEY, nextToken);
+        const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+        if (!refreshToken) return null;
+        try {
+            const res = await axios.post(
+                '/api/auth/refresh',
+                { refreshToken },
+                { baseURL: api.defaults.baseURL, timeout: 90_000 },
+            );
+            const { token, refreshToken: nextRefreshToken } = res.data?.data ?? res.data ?? {};
+            if (!token || !nextRefreshToken) return null;
+            localStorage.setItem(TOKEN_KEY, token);
             localStorage.setItem(REFRESH_TOKEN_KEY, nextRefreshToken);
-            return nextToken as string;
-        })
-        .catch(() => null)
-        .finally(() => {
-            refreshPromise = null;
-        });
-
+            return token as string;
+        } catch (error) {
+            // Only a refusal ends the session. A dropped connection must not sign people out.
+            if (axios.isAxiosError(error) && error.response?.status === 401) return null;
+            throw error;
+        }
+    }).finally(() => {
+        refreshPromise = null;
+    });
     return refreshPromise;
+}
+
+function withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
+    // Web Locks needs HTTPS or localhost, and is missing in older browsers.
+    return navigator.locks
+        ? (navigator.locks.request('recruit-ai-refresh', work) as Promise<T>)
+        : work();
 }
 
 api.interceptors.response.use(
@@ -177,7 +178,14 @@ api.interceptors.response.use(
             !isPublicAuthRequest
         ) {
             originalRequest._retry = true;
-            const nextToken = await refreshAccessToken();
+            const failedToken =
+                String(originalRequest.headers?.Authorization ?? '').replace('Bearer ', '') || null;
+            let nextToken: string | null;
+            try {
+                nextToken = await refreshAccessToken(failedToken);
+            } catch (refreshError) {
+                return Promise.reject(toApiError(refreshError));
+            }
             if (nextToken) {
                 originalRequest.headers = originalRequest.headers ?? {};
                 originalRequest.headers.Authorization = `Bearer ${nextToken}`;
@@ -185,469 +193,433 @@ api.interceptors.response.use(
             }
             handleUnauthorized();
         }
-        const message = getFriendlyErrorMessage(error);
-        return Promise.reject(new Error(message));
+        return Promise.reject(toApiError(error));
     },
 );
 
-// ─── Jobs───
-export const getJobs = (params?: Record<string, unknown>) =>
-    api.get<ApiSuccess<Job[]>>('/api/jobs', { params }).then((r) => r.data.data);
+/** Start a sleeping server while the person is still reading or typing. */
+export const wakeServer = () => void api.get('/health/live').catch(() => undefined);
 
-export const getJob = (id: string) =>
-    api.get<ApiSuccess<Job>>(`/api/jobs/${id}`).then((r) => r.data.data);
+type Params = Record<string, unknown>;
+const get = <T>(url: string, params?: Params) =>
+    api.get<ApiSuccess<T>>(url, { params }).then((r) => r.data.data);
+const post = <T>(url: string, body?: unknown, timeout?: number) =>
+    api.post<ApiSuccess<T>>(url, body, { timeout }).then((r) => r.data.data);
+const patch = <T>(url: string, body: unknown) =>
+    api.patch<ApiSuccess<T>>(url, body).then((r) => r.data.data);
+const put = <T>(url: string, body: unknown) =>
+    api.put<ApiSuccess<T>>(url, body).then((r) => r.data.data);
+const remove = (url: string) => api.delete(url).then(() => undefined);
+const getPage = <T>(url: string, params?: Params) =>
+    api.get<PaginatedResponse<T>>(url, { params }).then(({ data: { data, pagination } }) => ({
+        data,
+        pagination,
+    }));
+const save = (url: string, filename: string, params?: Params) =>
+    api
+        .get<Blob>(url, { params, responseType: 'blob', timeout: 120_000 })
+        .then((r) => saveBlob(r.data, filename));
 
-export const createJob = (dto: Partial<Job>) =>
-    api.post<ApiSuccess<Job>>('/api/jobs', dto).then((r) => r.data.data);
+/** Uploads on a slow connection take longer than an ordinary request. */
+const UPLOAD_TIMEOUT = 180_000;
 
-export const updateJob = (id: string, dto: Partial<Job>) =>
-    api.patch<ApiSuccess<Job>>(`/api/jobs/${id}`, dto).then((r) => r.data.data);
+export interface StartedTask {
+    taskId: string;
+    status: string;
+}
 
-export const deleteJob = (id: string) => api.delete(`/api/jobs/${id}`).then((r) => r.data);
+// ─── Today and setup ─────
+/** The number next to Today in the menu. */
+export const countToday = () => get<{ count: number }>('/api/today/count');
+export const getToday = () => get<TodayData>('/api/today');
+export const getIntegrations = () => get<Integrations>('/api/integrations');
+export const sendTestEmail = () => post<{ sentTo: string }>('/api/integrations/email/test');
 
-export const duplicateJob = (id: string) =>
-    api.post<ApiSuccess<Job>>(`/api/jobs/${id}/duplicate`).then((r) => r.data.data);
+// ─── Roles ─────
+/** Every role in the workspace. The API returns at most 100 at a time. */
+export const getJobs = async (archived = false): Promise<Job[]> => {
+    const jobs = new Map<string, Job>();
+    let page = 1;
+    let totalPages = 1;
+    do {
+        const result = await getPage<Job>('/api/jobs', { page, limit: 100, archived });
+        result.data.forEach((job) => jobs.set(job._id, job));
+        totalPages = result.pagination.totalPages;
+        page += 1;
+    } while (page <= totalPages);
+    return [...jobs.values()];
+};
+export type JobInput = Pick<
+    Job,
+    'title' | 'description' | 'requirements' | 'location' | 'type' | 'status'
+>;
+export const getJob = (id: string) => get<Job>(`/api/jobs/${id}`);
+export const createJob = (dto: JobInput) => post<Job>('/api/jobs', dto);
+export const updateJob = (id: string, dto: Partial<JobInput>) => patch<Job>(`/api/jobs/${id}`, dto);
+export const archiveJob = (id: string) => remove(`/api/jobs/${id}`);
+export const restoreJob = (id: string) => post<Job>(`/api/jobs/${id}/restore`);
+export const duplicateJob = (id: string) => post<Job>(`/api/jobs/${id}/duplicate`);
+export const publishJob = (id: string, isPublic: boolean) =>
+    put<Job>(`/api/jobs/${id}/publication`, { isPublic });
+export const getJobStats = (id: string) => get<JobStats>(`/api/jobs/${id}/stats`);
+export const startSourcing = (jobId: string, dto: { query?: string; limit: number }) =>
+    post<StartedTask>(`/api/jobs/${jobId}/sourcing-tasks`, dto);
 
-export const getJobStats = (id: string) =>
-    api.get<ApiSuccess<JobStats>>(`/api/jobs/${id}/stats`).then((r) => r.data.data);
-
-export const getGlobalStats = () =>
-    api.get<ApiSuccess<any>>('/api/stats/global').then((r) => r.data.data);
-
-// ─── Candidates ──────
+// ─── Candidates ─────
 export interface CandidateFilters {
     jobId?: string;
     status?: string;
     minScore?: number;
-    maxScore?: number;
+    /** Applied themselves in the last so many days. */
+    appliedDays?: number;
+    /** In one stage for at least so many days. */
+    waitingDays?: number;
     search?: string;
     sort?: string;
     page?: number;
     limit?: number;
 }
-
 export const getCandidates = (filters: CandidateFilters = {}) =>
-    api.get<any>('/api/candidates', { params: filters }).then((r) => {
-        const candidates = r.data.candidates ?? r.data.data ?? [];
-        const pagination = r.data.pagination ?? {
-            page: r.data.page ?? 1,
-            limit: r.data.limit ?? filters.limit ?? 25,
-            total: r.data.total ?? 0,
-            totalPages: r.data.pages ?? r.data.totalPages ?? 1,
-        };
-        return { data: candidates as Candidate[], pagination };
-    });
+    getPage<Candidate>('/api/candidates', { ...filters });
+export const downloadCandidates = (filters: CandidateFilters) =>
+    save('/api/candidates.csv', 'candidates.csv', { ...filters });
 
-export const getJobCandidates = (jobId: string, params?: Record<string, unknown>) =>
-    api.get<any>(`/api/jobs/${jobId}/candidates`, { params }).then((r) => ({
-        data: r.data.data as Candidate[],
-        pagination: r.data.pagination,
-    }));
-
-export const getCandidate = (id: string) =>
-    api.get<ApiSuccess<Candidate>>(`/api/candidates/${id}`).then((r) => r.data.data);
-
-export const updateCandidate = (
-    id: string,
-    dto: { status?: string; tags?: string[]; notes?: string; starred?: boolean },
-) =>
-    api.patch<ApiSuccess<Candidate>>(`/api/candidates/${id}`, dto).then((r) => {
-        window.dispatchEvent(new CustomEvent('recruit:stats-changed'));
-        return r.data.data;
-    });
-
-export const scoreCandidate = (id: string) =>
-    api
-        .post<ApiSuccess<{ taskId: string; status: string }>>(`/api/candidates/${id}/scores`)
-        .then((r) => r.data.data);
-
-export const sendOutreach = (id: string, jobId: string) =>
-    api
-        .post<
-            ApiSuccess<{ taskId: string; status: string }>
-        >(`/api/candidates/${id}/outreach`, { jobId })
-        .then((r) => {
-            window.dispatchEvent(new CustomEvent('recruit:stats-changed'));
-            return r.data.data;
-        });
-
-export const sendResponse = (id: string, message: string) =>
-    api.post(`/api/candidates/${id}/responses`, { message }).then((r) => {
-        window.dispatchEvent(new CustomEvent('recruit:stats-changed'));
-        return r.data.data;
-    });
-
-export const getCandidateMessages = (id: string) =>
-    api.get<ApiSuccess<Message[]>>(`/api/candidates/${id}/messages`).then((r) => r.data.data);
-
-// ─── File Assets / Resumes ──────
-export interface UploadFilePayload {
-    ownerType: FileAsset['ownerType'];
-    ownerId?: string | null;
-    kind: FileAsset['kind'];
-    filename: string;
-    mimeType: string;
-    contentBase64: string;
-    extractedText?: string;
-}
-
-export const uploadFileAsset = (payload: UploadFilePayload) =>
-    api.post<ApiSuccess<FileAsset>>('/api/files', payload).then((r) => r.data.data);
-
-export const getFileAssets = (ownerType: FileAsset['ownerType'], ownerId?: string) =>
-    api
-        .get<ApiSuccess<FileAsset[]>>('/api/files', { params: { ownerType, ownerId } })
-        .then((r) => r.data.data);
-
-export const downloadFileAsset = (fileId: string) =>
-    api.get(`/api/files/${fileId}/download`, { responseType: 'blob' }).then((r) => r.data as Blob);
-
-export const uploadInterviewAudio = async (interviewId: string, file: File) => {
-    const contentBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('Could not read audio file'));
-        reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-        reader.readAsDataURL(file);
-    });
-    return api
-        .post<ApiSuccess<FileAsset>>(`/api/interviews/${interviewId}/audio`, {
-            filename: file.name,
-            mimeType: file.type || 'audio/mpeg',
-            contentBase64,
-        })
-        .then((r) => r.data.data);
+/** Everyone in one role, for the board. */
+export const getJobCandidates = async (jobId: string): Promise<Candidate[]> => {
+    const first = await getPage<Candidate>(`/api/jobs/${jobId}/candidates`, { limit: 100 });
+    const rest = await Promise.all(
+        Array.from({ length: Math.max(0, first.pagination.totalPages - 1) }, (_, index) =>
+            getPage<Candidate>(`/api/jobs/${jobId}/candidates`, { limit: 100, page: index + 2 }),
+        ),
+    );
+    const people = [first, ...rest].flatMap((page) => page.data);
+    return [...new Map(people.map((person) => [person._id, person])).values()];
 };
+export const getCandidate = (id: string) => get<Candidate>(`/api/candidates/${id}`);
 
-// ─── Workspace / Billing ─────
-export const getMyOrganizations = () =>
-    api
-        .get<
-            ApiSuccess<{ memberships: Array<Membership & { organization: Organization | null }> }>
-        >('/api/organizations')
-        .then((r) => r.data.data.memberships);
-
-export const getCurrentOrganization = () =>
-    api.get<ApiSuccess<Organization>>('/api/organizations/current').then((r) => r.data.data);
-
-export const getOrganizationMembers = () =>
-    api
-        .get<ApiSuccess<Membership[]>>('/api/organizations/current/members')
-        .then((r) => r.data.data);
-
-export const inviteOrganizationMember = (dto: {
+export interface CandidateInput {
+    name: string;
     email: string;
-    role: 'admin' | 'recruiter' | 'interviewer' | 'viewer';
-}) =>
-    api
-        .post<ApiSuccess<Membership>>('/api/organizations/current/invites', dto)
-        .then((r) => r.data.data);
+    phone: string;
+    currentTitle: string;
+    currentCompany: string;
+    location: string;
+    linkedinUrl: string;
+    githubUrl: string;
+    portfolioUrl: string;
+    skills: string[];
+    experience: string;
+    summary: string;
+}
+export type FileUpload = Awaited<ReturnType<typeof toUpload>>;
+export const createCandidate = (
+    dto: CandidateInput & { jobId: string; source?: string; resume?: FileUpload; score: boolean },
+) => post<Candidate>('/api/candidates', dto, UPLOAD_TIMEOUT);
+export const readResume = (file: FileUpload) =>
+    post<{ draft: Partial<CandidateInput>; readable: boolean }>(
+        '/api/candidates/read-resume',
+        file,
+        UPLOAD_TIMEOUT,
+    );
+export const importCandidates = (
+    jobId: string,
+    dto: { csv: string; preview: boolean; score?: boolean },
+) => post<ImportResult>(`/api/jobs/${jobId}/candidates/import`, dto, UPLOAD_TIMEOUT);
+export const updateCandidate = (id: string, dto: Record<string, unknown>) =>
+    patch<Candidate>(`/api/candidates/${id}`, dto);
+export const deleteCandidate = (id: string) => remove(`/api/candidates/${id}`);
+export const getTimeline = (id: string) => get<CandidateTimeline>(`/api/candidates/${id}/timeline`);
+export const getDuplicates = (id: string) => get<Candidate[]>(`/api/candidates/${id}/duplicates`);
+export const mergeCandidate = (id: string, duplicateCandidateId: string) =>
+    post<Candidate>(`/api/candidates/${id}/merge`, { duplicateCandidateId });
+export const downloadCandidateData = (id: string) =>
+    save(`/api/candidates/${id}/export`, 'candidate-data.json');
+export const scoreCandidate = (id: string) => post<StartedTask>(`/api/candidates/${id}/scores`);
 
-export const updateOrganizationMember = (
-    membershipId: string,
-    dto: { role?: Membership['role']; status?: 'active' | 'disabled' },
-) =>
-    api
-        .patch<ApiSuccess<Membership>>(`/api/organizations/current/members/${membershipId}`, dto)
-        .then((r) => r.data.data);
+// ─── Conversation ─────
+export const draftOutreach = (id: string, jobId: string) =>
+    post<StartedTask>(`/api/candidates/${id}/outreach`, { jobId });
+export const getCandidateMessages = (id: string) =>
+    get<Message[]>(`/api/candidates/${id}/messages`);
+export const markMessageSent = (candidateId: string, messageId: string) =>
+    post<Message>(`/api/candidates/${candidateId}/messages/${messageId}/sent`);
+export const logReply = (id: string, message: string) =>
+    post<{ intent: 'interested' | 'not_interested' | 'maybe' }>(`/api/candidates/${id}/responses`, {
+        message,
+    });
+export const sendCandidateEmail = (candidateId: string, dto: { subject: string; body: string }) =>
+    post<EmailDelivery>(`/api/candidates/${candidateId}/emails`, dto);
+export const getEmailDeliveries = (candidateId: string) =>
+    get<EmailDelivery[]>(`/api/candidates/${candidateId}/email-deliveries`);
 
-export const getBillingStatus = () =>
+// ─── Files ─────
+export const uploadResume = async (candidateId: string, file: File) =>
+    post<FileAsset>(
+        '/api/files',
+        {
+            ownerType: 'candidate',
+            ownerId: candidateId,
+            kind: 'resume',
+            ...(await toUpload(file)),
+        },
+        UPLOAD_TIMEOUT,
+    );
+export const readFile = (file: FileAsset) =>
     api
-        .get<
-            ApiSuccess<Pick<Organization, 'plan' | 'subscriptionStatus' | 'currentPeriodEnd'>>
-        >('/api/billing/status')
-        .then((r) => r.data.data);
-
-export const createBillingCheckout = (plan: 'pro' | 'enterprise') =>
-    api
-        .post<
-            ApiSuccess<{
-                checkoutUrl: string;
-                plan: string;
-                mode: 'manual' | 'stripe';
-                sessionId?: string;
-            }>
-        >('/api/billing/checkout', { plan })
-        .then((r) => r.data.data);
+        .get<Blob>(`/api/files/${file._id}/download`, { responseType: 'blob', timeout: 120_000 })
+        .then((r) => r.data);
+export const getFiles = (ownerType: FileAsset['ownerType'], ownerId: string) =>
+    get<FileAsset[]>('/api/files', { ownerType, ownerId });
+export const downloadFile = (file: FileAsset) =>
+    save(`/api/files/${file._id}/download`, file.filename);
 
 // ─── Interviews ─────
 export interface InterviewFilters {
     jobId?: string;
     candidateId?: string;
     status?: string;
+    when?: 'upcoming' | 'past' | 'unscheduled';
     page?: number;
     limit?: number;
-    sort?: string;
 }
-
-export interface InterviewDetails {
-    interview: Interview;
-    transcriptSegments: TranscriptSegment[];
-    analysis: InterviewAnalysis | null;
-}
+export type InterviewInput = Pick<
+    Interview,
+    'title' | 'round' | 'type' | 'durationMinutes' | 'notes'
+> & {
+    scheduledAt: string | null;
+    proposedTimes: string[];
+    interviewerIds: string[];
+    location: string;
+    timezone: string;
+};
 
 export const getInterviews = (filters: InterviewFilters = {}) =>
-    api.get<any>('/api/interviews', { params: filters }).then((r) => ({
-        data: (r.data.data ?? []) as Interview[],
-        pagination: r.data.pagination ?? {
-            page: 1,
-            limit: filters.limit ?? 25,
-            total: 0,
-            totalPages: 1,
-        },
-    }));
-
+    getPage<Interview>('/api/interviews', { ...filters });
 export const getInterview = (id: string) =>
-    api.get<ApiSuccess<InterviewDetails>>(`/api/interviews/${id}`).then((r) => r.data.data);
+    get<{
+        interview: Interview;
+        transcriptSegments: TranscriptSegment[];
+        analysis: InterviewAnalysis | null;
+    }>(`/api/interviews/${id}`);
+/** Clashes come next to the interview, not inside it. */
+const withClashes = (r: { data: ApiSuccess<Interview> & { clashes: Clash[] } }) => ({
+    ...r.data.data,
+    clashes: r.data.clashes,
+});
+export const createInterview = (dto: InterviewInput & { jobId: string; candidateId: string }) =>
+    api.post('/api/interviews', dto).then(withClashes);
+export const updateInterview = (
+    id: string,
+    dto: Partial<InterviewInput> & { status?: Interview['status'] },
+) => api.patch(`/api/interviews/${id}`, dto).then(withClashes);
+export const deleteInterview = (id: string) => remove(`/api/interviews/${id}`);
+export const inviteToInterview = (id: string) =>
+    post<{ delivery: EmailDelivery; calendarEventUrl: string; sent: boolean }>(
+        `/api/interviews/${id}/invite`,
+    );
+/** The link where the candidate chooses a time, and an email with it when `send` is set. */
+export const shareBookingLink = (id: string, send: boolean) =>
+    post<{ url: string; sent: boolean }>(`/api/interviews/${id}/booking-link`, { send });
+export const cancelInterview = (id: string) =>
+    post<{ notified: boolean }>(`/api/interviews/${id}/cancel`);
+export const saveTranscript = (id: string, transcriptText: string) =>
+    post<unknown>(`/api/interviews/${id}/transcript`, { transcriptText });
+export const uploadInterviewAudio = async (id: string, file: File) =>
+    post<FileAsset>(`/api/interviews/${id}/audio`, await toUpload(file), UPLOAD_TIMEOUT);
+export const analyzeInterview = (id: string) => post<StartedTask>(`/api/interviews/${id}/analyze`);
 
-export const createInterview = (dto: Partial<Interview> & { jobId: string; candidateId: string }) =>
-    api.post<ApiSuccess<Interview>>('/api/interviews', dto).then((r) => r.data.data);
+// ─── Offers ─────
+export type OfferInput = Pick<Offer, 'title' | 'salary' | 'letter'> & {
+    startDate: string | null;
+    expiresAt: string | null;
+};
+export const getOffers = (candidateId: string) =>
+    get<Offer[]>(`/api/candidates/${candidateId}/offers`);
+export const createOffer = (candidateId: string, dto: OfferInput) =>
+    post<Offer>(`/api/candidates/${candidateId}/offers`, dto);
+export const updateOffer = (id: string, dto: OfferInput) => patch<Offer>(`/api/offers/${id}`, dto);
+export const deleteOffer = (id: string) => remove(`/api/offers/${id}`);
+export const sendOffer = (id: string, email: boolean) =>
+    post<Offer>(`/api/offers/${id}/send`, { email });
+export const withdrawOffer = (id: string) => post<Offer>(`/api/offers/${id}/withdraw`);
 
-export const updateInterview = (id: string, dto: Partial<Interview>) =>
-    api.patch<ApiSuccess<Interview>>(`/api/interviews/${id}`, dto).then((r) => r.data.data);
-
-export const updateInterviewTranscript = (id: string, transcriptText: string) =>
-    api
-        .post<
-            ApiSuccess<{ interview: Interview; transcriptSegments: TranscriptSegment[] }>
-        >(`/api/interviews/${id}/transcript`, { transcriptText })
-        .then((r) => r.data.data);
-
-export const analyzeInterview = (id: string) =>
-    api
-        .post<ApiSuccess<{ taskId: string; status: string }>>(`/api/interviews/${id}/analyze`)
-        .then((r) => r.data.data);
-
-// ─── Scorecards / Evaluations ─────
-export const getJobScorecard = (jobId: string) =>
-    api.get<ApiSuccess<JobScorecard>>(`/api/jobs/${jobId}/scorecard`).then((r) => r.data.data);
-
-export const saveJobScorecard = (
-    jobId: string,
-    dto: { name: string; passingScore: number; competencies: ScorecardCompetency[] },
-) =>
-    api.put<ApiSuccess<JobScorecard>>(`/api/jobs/${jobId}/scorecard`, dto).then((r) => r.data.data);
-
-export const evaluateCandidate = (jobId: string, candidateId: string) =>
-    api
-        .post<ApiSuccess<Evaluation>>(`/api/jobs/${jobId}/evaluations`, { candidateId })
-        .then((r) => r.data.data);
-
-export const getJobEvaluations = (jobId: string) =>
-    api.get<ApiSuccess<Evaluation[]>>(`/api/jobs/${jobId}/evaluations`).then((r) => r.data.data);
-
-export const getScorecardTemplates = () =>
-    api.get<ApiSuccess<ScorecardTemplate[]>>('/api/scorecard-templates').then((r) => r.data.data);
-export const createScorecardTemplate = (dto: {
+// ─── Scorecards and evaluations ─────
+export interface ScorecardInput {
     name: string;
-    roleFamily: string;
     passingScore: number;
     competencies: ScorecardCompetency[];
-}) =>
-    api
-        .post<ApiSuccess<ScorecardTemplate>>('/api/scorecard-templates', dto)
-        .then((r) => r.data.data);
-export const deleteScorecardTemplate = (id: string) => api.delete(`/api/scorecard-templates/${id}`);
+}
+export const getScorecard = (jobId: string) => get<JobScorecard>(`/api/jobs/${jobId}/scorecard`);
+export const saveScorecard = (jobId: string, dto: ScorecardInput) =>
+    put<JobScorecard>(`/api/jobs/${jobId}/scorecard`, dto);
 export const applyScorecardTemplate = (jobId: string, templateId: string) =>
-    api
-        .post<
-            ApiSuccess<JobScorecard>
-        >(`/api/jobs/${jobId}/scorecard/apply-template`, { templateId })
-        .then((r) => r.data.data);
-export const overrideEvaluationScore = (
+    post<JobScorecard>(`/api/jobs/${jobId}/scorecard/apply-template`, { templateId });
+export const getScorecardTemplates = () => get<ScorecardTemplate[]>('/api/scorecard-templates');
+export const saveScorecardTemplate = (dto: ScorecardInput & { roleFamily: string }, id?: string) =>
+    id
+        ? put<ScorecardTemplate>(`/api/scorecard-templates/${id}`, dto)
+        : post<ScorecardTemplate>('/api/scorecard-templates', dto);
+export const deleteScorecardTemplate = (id: string) => remove(`/api/scorecard-templates/${id}`);
+
+export const getEvaluations = (jobId: string) =>
+    get<Evaluation[]>(`/api/jobs/${jobId}/evaluations`);
+export const evaluateCandidate = (jobId: string, candidateId: string) =>
+    post<Evaluation>(`/api/jobs/${jobId}/evaluations`, { candidateId });
+export const overrideScore = (
     evaluationId: string,
     dto: { competencyId: string; score: number; reason: string },
-) =>
-    api
-        .patch<ApiSuccess<Evaluation>>(`/api/evaluations/${evaluationId}/override`, dto)
-        .then((r) => r.data.data);
+) => patch<Evaluation>(`/api/evaluations/${evaluationId}/override`, dto);
 export const reviewEvaluation = (evaluationId: string) =>
-    api
-        .patch<
-            ApiSuccess<Evaluation>
-        >(`/api/evaluations/${evaluationId}/review`, { reviewStatus: 'reviewed' })
-        .then((r) => r.data.data);
-
+    patch<Evaluation>(`/api/evaluations/${evaluationId}/review`, { reviewStatus: 'reviewed' });
 export const compareCandidates = (jobId: string, candidateIds: string[]) =>
-    api
-        .get<ApiSuccess<CandidateComparison>>(`/api/jobs/${jobId}/compare`, {
-            params: { candidateIds: candidateIds.join(',') },
-        })
-        .then((r) => r.data.data);
+    get<CandidateComparison>(`/api/jobs/${jobId}/compare`, {
+        candidateIds: candidateIds.join(','),
+    });
 
-// ─── Candidate Reports ─────
-export const generateCandidateReport = (candidateId: string) =>
-    api
-        .post<ApiSuccess<CandidateReport>>(`/api/candidates/${candidateId}/reports`)
-        .then((r) => r.data.data);
-
-export const getCandidateReports = (candidateId: string) =>
-    api
-        .get<ApiSuccess<CandidateReport[]>>(`/api/candidates/${candidateId}/reports`)
-        .then((r) => r.data.data);
-
-export const getReportDownloadUrl = (reportId: string) =>
-    buildApiUrl(`/api/reports/${reportId}/download`);
-
-export const getReportPdfUrl = (reportId: string) => buildApiUrl(`/api/reports/${reportId}/pdf`);
-
-export const downloadReportPdf = async (reportId: string) => {
-    const response = await api.get<Blob>(`/api/reports/${reportId}/pdf`, { responseType: 'blob' });
-    const url = URL.createObjectURL(response.data);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `candidate-report-${reportId}.pdf`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-};
-
-export const getAnalytics = (jobId?: string) =>
-    api
-        .get<ApiSuccess<HiringAnalytics>>('/api/analytics', { params: { jobId } })
-        .then((r) => r.data.data);
-
-export const downloadAnalyticsCsv = async () => {
-    const response = await api.get<Blob>('/api/analytics.csv', { responseType: 'blob' });
-    const url = URL.createObjectURL(response.data);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'recruitai-analytics.csv';
-    anchor.click();
-    URL.revokeObjectURL(url);
-};
-
-export const createHiringDecision = (
+export const getDecisions = (jobId: string) =>
+    get<HiringDecision[]>(`/api/jobs/${jobId}/decisions`);
+export const saveDecision = (
     jobId: string,
-    dto: {
-        candidateId: string;
-        decision: HiringDecision['decision'];
-        reason: string;
-        approvedBy?: string | null;
-    },
-) =>
-    api
-        .post<ApiSuccess<HiringDecision>>(`/api/jobs/${jobId}/decisions`, dto)
-        .then((r) => r.data.data);
+    dto: Pick<HiringDecision, 'candidateId' | 'decision' | 'reason'>,
+) => post<HiringDecision>(`/api/jobs/${jobId}/decisions`, dto);
 
-export const getHiringDecisions = (jobId: string) =>
-    api.get<ApiSuccess<HiringDecision[]>>(`/api/jobs/${jobId}/decisions`).then((r) => r.data.data);
+// ─── Reports ─────
+export const createReport = (candidateId: string) =>
+    post<CandidateReport>(`/api/candidates/${candidateId}/reports`);
+export const getReports = (candidateId: string) =>
+    get<CandidateReport[]>(`/api/candidates/${candidateId}/reports`);
+export const downloadReport = (report: CandidateReport) =>
+    save(`/api/reports/${report._id}/pdf`, `${report.title}.pdf`);
 
-export interface GlobalSearchResults {
+export interface AnalyticsFilters {
+    jobId?: string;
+    from?: string;
+    to?: string;
+}
+export const getAnalytics = (filters: AnalyticsFilters) =>
+    get<HiringAnalytics>('/api/analytics', { ...filters });
+export const getStageReport = (jobId?: string) =>
+    get<StageReportRow[]>('/api/analytics/stages', { jobId });
+export const downloadAnalytics = (filters: AnalyticsFilters) =>
+    save('/api/analytics.csv', 'hiring-report.csv', { ...filters });
+
+// ─── Email templates ─────
+export type TemplateInput = Pick<CommunicationTemplate, 'name' | 'kind' | 'subject' | 'body'>;
+export const getEmailTemplates = () => get<CommunicationTemplate[]>('/api/communication-templates');
+export const saveEmailTemplate = (dto: TemplateInput, id?: string) =>
+    id
+        ? put<CommunicationTemplate>(`/api/communication-templates/${id}`, dto)
+        : post<CommunicationTemplate>('/api/communication-templates', dto);
+export const deleteEmailTemplate = (id: string) => remove(`/api/communication-templates/${id}`);
+
+// ─── Team notes and reviews ─────
+const collaboration = (type: CollaborationResourceType, id: string, kind: string) =>
+    `/api/collaboration/${type}/${id}/${kind}`;
+export const getComments = (type: CollaborationResourceType, id: string) =>
+    get<Comment[]>(collaboration(type, id, 'comments'));
+export const createComment = (
+    type: CollaborationResourceType,
+    id: string,
+    dto: Pick<Comment, 'body' | 'visibility'>,
+) => post<Comment>(collaboration(type, id, 'comments'), dto);
+export const getReviews = (type: CollaborationResourceType, id: string) =>
+    get<Review[]>(collaboration(type, id, 'reviews'));
+export const createReview = (
+    type: CollaborationResourceType,
+    id: string,
+    dto: { note: string; assignedTo: string | null; dueAt: string | null },
+) => post<Review>(collaboration(type, id, 'reviews'), dto);
+export const updateReview = (
+    reviewId: string,
+    dto: Partial<Pick<Review, 'status' | 'decision' | 'note'>>,
+) => patch<Review>(`/api/collaboration/reviews/${reviewId}`, dto);
+
+// ─── Workspace ─────
+export const getMyWorkspaces = () =>
+    get<{ memberships: Array<Membership & { organization: Organization | null }> }>(
+        '/api/organizations',
+    ).then((result) => result.memberships);
+export const updateWorkspace = (dto: {
+    name?: string;
+    slug?: string;
+    careers?: Partial<CareersSettings>;
+}) => patch<Organization>('/api/organizations/current', dto);
+export const saveLogo = (contentBase64: string) =>
+    put<Organization>('/api/organizations/current/logo', { contentBase64 });
+export const removeLogo = () => remove('/api/organizations/current/logo');
+export const getMembers = () => get<Membership[]>('/api/organizations/current/members');
+export const inviteMember = (dto: { email: string; role: Membership['role'] }) =>
+    post<Membership & { inviteUrl: string; emailSent: boolean }>(
+        '/api/organizations/current/invites',
+        dto,
+    );
+export const updateMember = (
+    membershipId: string,
+    dto: { role?: Membership['role']; status?: 'active' | 'disabled' },
+) => patch<Membership>(`/api/organizations/current/members/${membershipId}`, dto);
+export const previewInvite = (token: string) =>
+    post<InvitePreview>('/api/public/invites/preview', { token });
+export const acceptInvite = (token: string) =>
+    post<Membership>('/api/organizations/invites/accept', { token });
+export const getBilling = () =>
+    get<
+        Pick<Organization, 'plan' | 'subscriptionStatus' | 'currentPeriodEnd'> & {
+            /** Only when plans have limits here. */
+            usage: Array<{
+                key: 'roles' | 'candidates' | 'members';
+                used: number;
+                limit: number | null;
+            }> | null;
+        }
+    >('/api/billing/status');
+export const startCheckout = (plan: 'pro' | 'enterprise') =>
+    post<{ checkoutUrl: string; mode: 'manual' | 'stripe' }>('/api/billing/checkout', { plan });
+export const getAuditLogs = (params: { resourceType?: string; limit?: number }) =>
+    get<AuditLog[]>('/api/audit-logs', params);
+
+// ─── Search ─────
+export interface SearchResults {
     candidates: Pick<Candidate, '_id' | 'name' | 'headline' | 'email' | 'jobId'>[];
     jobs: Pick<Job, '_id' | 'title' | 'status' | 'location'>[];
     interviews: Pick<Interview, '_id' | 'title' | 'candidateId' | 'jobId' | 'status'>[];
-    transcriptSegments: {
-        _id: string;
-        interviewId: string;
-        speaker: string;
-        text: string;
-        startTime?: number | null;
-    }[];
-    reports: Pick<
-        CandidateReport,
-        '_id' | 'title' | 'candidateId' | 'jobId' | 'executiveSummary'
-    >[];
+    transcriptSegments: { _id: string; interviewId: string; speaker: string; text: string }[];
+    reports: Pick<CandidateReport, '_id' | 'title' | 'candidateId'>[];
 }
+export const search = (q: string) => get<SearchResults>('/api/search', { q });
 
-export const globalSearch = (q: string) =>
-    api
-        .get<ApiSuccess<GlobalSearchResults>>('/api/search', { params: { q } })
-        .then((r) => r.data.data);
+// ─── Public website ─────
+export const sendPublicRequest = (
+    kind: 'demo-requests' | 'contact',
+    dto: { name: string; email: string; company: string; message: string },
+) => post<unknown>(`/api/public/${kind}`, { ...dto, sourcePage: '/contact' });
 
-export const getCommunicationTemplates = () =>
-    api
-        .get<ApiSuccess<CommunicationTemplate[]>>('/api/communication-templates')
-        .then((r) => r.data.data);
-export const createCommunicationTemplate = (
-    dto: Omit<CommunicationTemplate, '_id' | 'createdAt' | 'updatedAt'>,
-) =>
-    api
-        .post<ApiSuccess<CommunicationTemplate>>('/api/communication-templates', dto)
-        .then((r) => r.data.data);
-export const deleteCommunicationTemplate = (id: string) =>
-    api.delete(`/api/communication-templates/${id}`);
-export const sendCandidateEmail = (
-    candidateId: string,
-    dto: { templateId?: string; subject?: string; body?: string },
-) =>
-    api
-        .post<ApiSuccess<EmailDelivery>>(`/api/candidates/${candidateId}/emails`, dto)
-        .then((r) => r.data.data);
-export const getCandidateEmailDeliveries = (candidateId: string) =>
-    api
-        .get<ApiSuccess<EmailDelivery[]>>(`/api/candidates/${candidateId}/email-deliveries`)
-        .then((r) => r.data.data);
-export const sendInterviewInvite = (interviewId: string) =>
-    api
-        .post<
-            ApiSuccess<{ delivery: EmailDelivery; calendarEventUrl: string }>
-        >(`/api/interviews/${interviewId}/invite`)
-        .then((r) => r.data.data);
-
-// ─── Collaboration / Reviews / Audit ─────
-export const getComments = (resourceType: CollaborationResourceType, resourceId: string) =>
-    api
-        .get<ApiSuccess<Comment[]>>(`/api/collaboration/${resourceType}/${resourceId}/comments`)
-        .then((r) => r.data.data);
-
-export const createComment = (
-    resourceType: CollaborationResourceType,
-    resourceId: string,
-    body: string,
-    visibility: 'team' | 'private' = 'team',
-) =>
-    api
-        .post<ApiSuccess<Comment>>(`/api/collaboration/${resourceType}/${resourceId}/comments`, {
-            body,
-            visibility,
-        })
-        .then((r) => r.data.data);
-
-export const getReviews = (resourceType: CollaborationResourceType, resourceId: string) =>
-    api
-        .get<ApiSuccess<Review[]>>(`/api/collaboration/${resourceType}/${resourceId}/reviews`)
-        .then((r) => r.data.data);
-
-export const createReview = (
-    resourceType: CollaborationResourceType,
-    resourceId: string,
-    dto: { note?: string; assignedTo?: string | null; dueAt?: string | null },
-) =>
-    api
-        .post<ApiSuccess<Review>>(`/api/collaboration/${resourceType}/${resourceId}/reviews`, dto)
-        .then((r) => r.data.data);
-
-export const updateReview = (
-    reviewId: string,
+export const getCareersPage = (slug: string) => get<CareersInfo>(`/api/public/careers/${slug}`);
+export const getOpenRole = (slug: string, jobId: string) =>
+    get<OpenRole>(`/api/public/careers/${slug}/jobs/${jobId}`);
+export const applyForRole = (
+    slug: string,
+    jobId: string,
     dto: {
-        status?: Review['status'];
-        decision?: Review['decision'];
-        note?: string;
-        assignedTo?: string | null;
-        dueAt?: string | null;
+        name: string;
+        email: string;
+        phone: string;
+        linkedinUrl: string;
+        portfolioUrl: string;
+        message: string;
+        website: string;
+        consent: boolean;
+        resume: FileUpload;
     },
-) =>
-    api
-        .patch<ApiSuccess<Review>>(`/api/collaboration/reviews/${reviewId}`, dto)
-        .then((r) => r.data.data);
+) => post<unknown>(`/api/public/careers/${slug}/jobs/${jobId}/apply`, dto, UPLOAD_TIMEOUT);
 
-export const getAuditLogs = (params: {
-    resourceType?: string;
-    resourceId?: string;
-    limit?: number;
-}) => api.get<ApiSuccess<AuditLog[]>>('/api/audit-logs', { params }).then((r) => r.data.data);
-
-// ─── Public Website Forms ─────
-export interface PublicLeadPayload {
-    name: string;
-    email: string;
-    company?: string;
-    role?: string;
-    message: string;
-    sourcePage?: string;
-}
-
-export const submitDemoRequest = (payload: PublicLeadPayload) =>
-    api.post<ApiSuccess<any>>('/api/public/demo-requests', payload).then((r) => r.data.data);
-
-export const submitContactRequest = (payload: PublicLeadPayload) =>
-    api.post<ApiSuccess<any>>('/api/public/contact', payload).then((r) => r.data.data);
+// ─── Links candidates get. The key goes in the body, so it stays out of server logs ─────
+export const getBooking = (key: string) => post<Booking>('/api/public/bookings/view', { key });
+export const chooseInterviewTime = (key: string, time: string) =>
+    post<{ invited: boolean }>('/api/public/bookings/choose', { key, time });
+export const askForOtherTimes = (key: string, note: string) =>
+    post<unknown>('/api/public/bookings/other-times', { key, note });
+export const getOffer = (key: string) => post<OfferView>('/api/public/offers/view', { key });
+export const acceptOffer = (key: string, name: string) =>
+    post<OfferView>('/api/public/offers/accept', { key, name });
+export const declineOffer = (key: string, note: string) =>
+    post<OfferView>('/api/public/offers/decline', { key, note });

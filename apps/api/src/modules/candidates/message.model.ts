@@ -48,10 +48,6 @@ const MessageSchema = new Schema<IMessageDocument>(
             max: 1,
             default: null,
         },
-        schedulingLink: {
-            type: String,
-            default: null,
-        },
         sentAt: {
             type: Date,
             default: null,

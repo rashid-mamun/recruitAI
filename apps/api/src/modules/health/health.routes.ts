@@ -34,6 +34,15 @@ function livenessPayload() {
     };
 }
 
+/** Redis commands wait for a reconnect, so without this a readiness check would hang. */
+function withTimeout<T>(work: Promise<T>, ms = 2000): Promise<T> {
+    let timer: NodeJS.Timeout;
+    const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Timed out')), ms);
+    });
+    return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
 router.get('/', (_req: Request, res: Response) => {
     res.json(livenessPayload());
 });
@@ -56,9 +65,9 @@ router.get('/ready', async (_req: Request, res: Response) => {
     }
 
     try {
-        const pong = await redis.ping();
+        const pong = await withTimeout(redis.ping());
         checks.redis = pong === 'PONG';
-        checks.worker = Boolean(await redis.get('worker:heartbeat'));
+        checks.worker = Boolean(await withTimeout(redis.get('worker:heartbeat')));
     } catch {
         checks.redis = false;
     }

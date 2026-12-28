@@ -35,7 +35,8 @@ export const create = asyncHandler(async (req: Request, res: Response) => {
 export const list = asyncHandler(async (req: Request, res: Response) => {
     const decisions = await service.listDecisions(
         req.params.jobId,
-        getAuthUser(req).organizationId!
+        getAuthUser(req).organizationId!,
+        getAuthUser(req).workspaceRole
     );
     res.json({ success: true, data: decisions });
 });

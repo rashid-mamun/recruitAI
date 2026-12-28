@@ -65,6 +65,11 @@ router.get('/jobs/:jobId/candidates', CandidateController.listCandidates);
  *         description: Candidate not found
  */
 router.get('/candidates/:id', CandidateController.getById);
+router.post('/candidates', CandidateController.createCandidate);
+router.post('/candidates/read-resume', CandidateController.readResume);
+router.get('/candidates.csv', CandidateController.exportCandidatesCsv);
+router.post('/jobs/:jobId/candidates/import', CandidateController.importCandidates);
+router.get('/candidates/:id/timeline', CandidateController.timeline);
 router.get('/candidates/:id/duplicates', CandidateController.listDuplicates);
 router.post('/candidates/:id/merge', CandidateController.mergeCandidate);
 router.get('/candidates/:id/export', CandidateController.exportCandidate);
@@ -128,7 +133,7 @@ router.post('/candidates/:id/scores', CandidateController.score);
  * @swagger
  * /api/candidates/{id}/outreach:
  *   post:
- *     summary: Generate and queue personalized outreach for a candidate
+ *     summary: Draft personalized outreach for a candidate (nothing is sent)
  *     tags: [Candidates]
  *     security:
  *       - bearerAuth: []
@@ -150,7 +155,7 @@ router.post('/candidates/:id/outreach', CandidateController.sendOutreach);
  * @swagger
  * /api/candidates/{id}/responses:
  *   post:
- *     summary: Simulate and classify a candidate reply
+ *     summary: Log and classify a candidate reply
  *     tags: [Candidates]
  *     security:
  *       - bearerAuth: []
@@ -201,5 +206,6 @@ router.post('/candidates/:id/responses', CandidateController.classifyResponse);
  *         description: Candidate not found
  */
 router.get('/candidates/:id/messages', CandidateController.getMessages);
+router.post('/candidates/:id/messages/:messageId/sent', CandidateController.markMessageSent);
 
 export { router as candidateRouter };

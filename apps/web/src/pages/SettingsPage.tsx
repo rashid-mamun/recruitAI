@@ -1,662 +1,1150 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-    CreditCard,
-    ListChecks,
-    Mail,
-    Plus,
-    Send,
-    Settings,
-    Shield,
-    Trash2,
-    Users,
-} from 'lucide-react';
-import {
-    createBillingCheckout,
-    getBillingStatus,
-    getCurrentOrganization,
-    getOrganizationMembers,
-    inviteOrganizationMember,
-    updateOrganizationMember,
-    createCommunicationTemplate,
-    deleteCommunicationTemplate,
-    getCommunicationTemplates,
-    createScorecardTemplate,
-    deleteScorecardTemplate,
-    getScorecardTemplates,
-    getAuditLogs,
-    getMyOrganizations,
-} from '@/services/api';
-import { useToast } from '@/contexts/ToastContext';
+import { useState, type ComponentType, type FormEvent, type ReactNode } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Navigate, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Ellipsis, Plus } from 'lucide-react';
+import { setTheme, useTheme, type ThemeChoice } from '@/app/theme';
 import { useAuth } from '@/contexts/AuthContext';
-import type { Membership } from '@/types';
-import type { ScorecardCompetency } from '@/types';
+import { ScorecardFields, scorecardProblem } from '@/features/ScorecardFields';
+import { CareersLook } from '@/features/CareersLook';
+import { CopyLink } from '@/features/CopyLink';
+import { careersUrl } from '@/features/ShareRole';
+import { useMemberName } from '@/features/TeamNotes';
+import {
+    deleteEmailTemplate,
+    deleteScorecardTemplate,
+    getAuditLogs,
+    getBilling,
+    getEmailTemplates,
+    getIntegrations,
+    getMembers,
+    getScorecardTemplates,
+    inviteMember,
+    saveEmailTemplate,
+    saveScorecardTemplate,
+    sendTestEmail,
+    startCheckout,
+    updateMember,
+    updateWorkspace,
+    type ScorecardInput,
+    type TemplateInput,
+} from '@/services/api';
+import { requestPasswordReset } from '@/services/auth';
+import {
+    Avatar,
+    Button,
+    ButtonLink,
+    Checkbox,
+    Dialog,
+    Empty,
+    Field,
+    IconButton,
+    Input,
+    Loaded,
+    Menu,
+    MenuItem,
+    MenuLabel,
+    MenuLine,
+    Meter,
+    Note,
+    PageHead,
+    Panel,
+    Pill,
+    Select,
+    Textarea,
+    Toggles,
+    toast,
+    useConfirm,
+} from '@/ui';
+import { dateTime, shortDate } from '@/utils/dates';
+import type { CommunicationTemplate, Membership, ScorecardTemplate } from '@/types';
+
+interface Topic {
+    key: string;
+    label: string;
+    page: ComponentType;
+    /** Interviewers only need their own account. */
+    everyone?: boolean;
+    managers?: boolean;
+}
+
+const TOPICS: Topic[] = [
+    { key: 'workspace', label: 'Workspace', page: Workspace },
+    { key: 'careers', label: 'Careers page', page: Careers },
+    { key: 'members', label: 'Members', page: Members },
+    { key: 'scorecards', label: 'Scorecards', page: Scorecards },
+    { key: 'templates', label: 'Email templates', page: EmailTemplates },
+    { key: 'billing', label: 'Billing', page: Billing, managers: true },
+    { key: 'activity', label: 'Activity log', page: Activity, managers: true },
+    { key: 'account', label: 'Your account', page: Account, everyone: true },
+];
 
 export default function SettingsPage() {
-    const queryClient = useQueryClient();
-    const { showSuccess, showError } = useToast();
-    const { user, switchWorkspace } = useAuth();
-    const canManage = user?.workspaceRole === 'owner' || user?.workspaceRole === 'admin';
-    const [inviteEmail, setInviteEmail] = useState('');
-    const [inviteRole, setInviteRole] = useState<'admin' | 'recruiter' | 'interviewer' | 'viewer'>(
-        'recruiter',
+    const { topic } = useParams();
+    const [params] = useSearchParams();
+    const navigate = useNavigate();
+    const { canManage, isInterviewer } = useAuth();
+    const topics = TOPICS.filter(
+        (item) => item.everyone || (!isInterviewer && (canManage || !item.managers)),
     );
-    const [templateName, setTemplateName] = useState('');
-    const [templateKind, setTemplateKind] = useState<'outreach' | 'rejection' | 'interview_invite'>(
-        'outreach',
+    const current = topics.find((item) => item.key === topic);
+    if (!current) {
+        // The payment provider sends people back to /settings?billing=…
+        const to = params.has('billing') && canManage ? 'billing' : topics[0].key;
+        return <Navigate to={`/settings/${to}?${params}`} replace />;
+    }
+    const Page = current.page;
+    return (
+        <>
+            <PageHead title="Settings" documentTitle={`${current.label} settings`} />
+            <div className="settings">
+                <nav className="settings__nav" aria-label="Settings">
+                    {topics.map((item) => (
+                        <NavLink key={item.key} to={`/settings/${item.key}`} className="nav__link">
+                            {item.label}
+                        </NavLink>
+                    ))}
+                </nav>
+                <Select
+                    className="settings__pick"
+                    aria-label="Settings topic"
+                    value={current.key}
+                    onChange={(event) => navigate(`/settings/${event.target.value}`)}
+                    options={topics.map((item) => [item.key, item.label])}
+                />
+                <div className="settings__page">
+                    <Page />
+                </div>
+            </div>
+        </>
     );
-    const [templateSubject, setTemplateSubject] = useState('');
-    const [templateBody, setTemplateBody] = useState('');
-    const [scorecardName, setScorecardName] = useState('');
-    const [roleFamily, setRoleFamily] = useState('');
-    const [scorecardCompetencies, setScorecardCompetencies] = useState<ScorecardCompetency[]>([
-        {
-            id: 'role-fit',
-            name: 'Role fit',
-            description: 'Evidence of role alignment',
-            weight: 100,
-        },
-    ]);
-    const competencyWeightTotal = scorecardCompetencies.reduce(
-        (total, competency) => total + (Number(competency.weight) || 0),
-        0,
-    );
-    const canSaveScorecard =
-        canManage &&
-        scorecardName.trim().length > 1 &&
-        roleFamily.trim().length > 1 &&
-        scorecardCompetencies.every(
-            (competency) =>
-                competency.name.trim().length > 0 &&
-                competency.description.trim().length > 0 &&
-                competency.weight > 0,
-        ) &&
-        competencyWeightTotal === 100;
+}
 
-    const { data: organization } = useQuery({
-        queryKey: ['current-organization'],
-        queryFn: getCurrentOrganization,
+function Workspace() {
+    const { user, canManage, reload } = useAuth();
+    const saved = user?.organization?.name ?? '';
+    const [name, setName] = useState(saved);
+    const integrations = useQuery({ queryKey: ['integrations'], queryFn: getIntegrations });
+    const rename = useMutation({
+        mutationFn: async () => {
+            await updateWorkspace({ name: name.trim() });
+            await reload();
+        },
+        onSuccess: () => toast.success('Name saved.'),
     });
-    const { data: workspaces = [] } = useQuery({
-        queryKey: ['my-organizations'],
-        queryFn: getMyOrganizations,
+    const test = useMutation({
+        mutationFn: sendTestEmail,
+        onSuccess: ({ sentTo }) => toast.success(`Test email sent to ${sentTo}.`),
     });
-    const { data: members = [] } = useQuery({
-        queryKey: ['organization-members'],
-        queryFn: getOrganizationMembers,
+    return (
+        <div className="stack">
+            <Panel title="Name">
+                <form
+                    className="stack"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        if (name.trim().length >= 2) rename.mutate();
+                    }}
+                >
+                    <Field
+                        label="Workspace name"
+                        hint="Candidates see this as the sender of your emails."
+                    >
+                        <Input
+                            value={name}
+                            maxLength={120}
+                            readOnly={!canManage}
+                            onChange={(event) => setName(event.target.value)}
+                        />
+                    </Field>
+                    {canManage && (
+                        <div className="form-actions">
+                            <Button
+                                type="submit"
+                                busy={rename.isPending}
+                                disabled={name.trim().length < 2 || name.trim() === saved}
+                            >
+                                Save
+                            </Button>
+                        </div>
+                    )}
+                </form>
+            </Panel>
+            <Panel title="What is connected" flush>
+                <Loaded query={integrations} rows={4}>
+                    {(on) => (
+                        <ul className="list">
+                            <Connection
+                                name="Email"
+                                on={on.email}
+                                text={
+                                    on.email
+                                        ? 'Outreach, interview invites and team invites are sent for real.'
+                                        : 'Nothing is emailed. Copy messages and links and send them yourself.'
+                                }
+                                action={
+                                    on.email &&
+                                    canManage && (
+                                        <Button
+                                            size="sm"
+                                            busy={test.isPending}
+                                            onClick={() => test.mutate()}
+                                        >
+                                            Send test email
+                                        </Button>
+                                    )
+                                }
+                            />
+                            <Connection
+                                name="AI"
+                                on={on.ai}
+                                text={
+                                    on.ai
+                                        ? 'Scores, drafts and interview analysis are written by AI.'
+                                        : 'Scores and analysis use simple keyword rules.'
+                                }
+                            />
+                            <Connection
+                                name="Candidate search"
+                                on={on.candidateSearch === 'live'}
+                                label={
+                                    on.candidateSearch === 'sample' ? 'Sample people' : undefined
+                                }
+                                text={
+                                    {
+                                        live: '“Find candidates” in a role searches public profiles.',
+                                        sample: '“Find candidates” returns made-up people for trying things out.',
+                                        off: 'Add people from resumes or CSV files.',
+                                    }[on.candidateSearch]
+                                }
+                            />
+                            <Connection
+                                name="Online payment"
+                                on={on.payments}
+                                text={
+                                    on.payments
+                                        ? 'Change your plan under Billing.'
+                                        : 'Contact us to change your plan.'
+                                }
+                            />
+                        </ul>
+                    )}
+                </Loaded>
+            </Panel>
+        </div>
+    );
+}
+
+function Careers() {
+    const { user, canManage, reload } = useAuth();
+    const savedSlug = user?.organization?.slug ?? '';
+    const savedConfirms = user?.organization?.settings?.careers?.confirmApplications ?? true;
+    const [slug, setSlug] = useState(savedSlug);
+    const [confirms, setConfirms] = useState(savedConfirms);
+    const integrations = useQuery({ queryKey: ['integrations'], queryFn: getIntegrations });
+    const save = useMutation({
+        mutationFn: async () => {
+            await updateWorkspace({
+                slug: slug.trim(),
+                careers: { confirmApplications: confirms },
+            });
+            await reload();
+        },
+        onSuccess: () => toast.success('Careers page saved.'),
     });
-    const { data: billing } = useQuery({
-        queryKey: ['billing-status'],
-        queryFn: getBillingStatus,
+    const url = careersUrl(savedSlug);
+    return (
+        <div className="stack">
+            <CareersLook url={url} />
+            <Panel title="Link and email">
+                <form
+                    className="stack"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        save.mutate();
+                    }}
+                >
+                    <CopyLink
+                        label="Link"
+                        hint="Put it on your website or social pages."
+                        url={url}
+                    />
+                    <Field
+                        label="Page address"
+                        hint={
+                            slug === savedSlug
+                                ? 'The last part of the link. Use small letters, numbers and dashes.'
+                                : 'Links you already shared stop working when you change this.'
+                        }
+                    >
+                        <Input
+                            value={slug}
+                            maxLength={60}
+                            readOnly={!canManage}
+                            onChange={(event) =>
+                                setSlug(
+                                    event.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+                                )
+                            }
+                        />
+                    </Field>
+                    <Checkbox
+                        checked={confirms}
+                        disabled={!canManage}
+                        onChange={(event) => setConfirms(event.target.checked)}
+                    >
+                        Email people a short thank-you when they apply
+                    </Checkbox>
+                    {confirms && integrations.data?.email === false && (
+                        <Note>This starts once email is set up on the server.</Note>
+                    )}
+                    {canManage && (
+                        <div className="row">
+                            <Button
+                                type="submit"
+                                busy={save.isPending}
+                                disabled={slug === savedSlug && confirms === savedConfirms}
+                            >
+                                Save
+                            </Button>
+                        </div>
+                    )}
+                </form>
+            </Panel>
+        </div>
+    );
+}
+
+function Connection({
+    name,
+    on,
+    label,
+    text,
+    action,
+}: {
+    name: string;
+    on: boolean;
+    label?: string;
+    text: string;
+    action?: ReactNode;
+}) {
+    return (
+        <li className="list__row row--wrap">
+            <span className="grow">
+                <span className="strong">{name}</span>
+                <span className="muted block">{text}</span>
+            </span>
+            {action}
+            <Pill tone={on ? 'good' : undefined}>{label ?? (on ? 'On' : 'Off')}</Pill>
+        </li>
+    );
+}
+
+const ROLES: Record<Membership['role'], { label: string; can: string }> = {
+    owner: { label: 'Owner', can: 'Everything, including billing and other owners' },
+    admin: { label: 'Admin', can: 'Everything except changing owners' },
+    recruiter: { label: 'Recruiter', can: 'Works on roles, candidates and interviews' },
+    interviewer: { label: 'Interviewer', can: 'Only sees interviews they are part of' },
+    viewer: { label: 'Viewer', can: 'Can look, but not change or export' },
+};
+const roleOptions = (keys: Membership['role'][]) =>
+    keys.map((key) => [key, `${ROLES[key].label}: ${ROLES[key].can.toLowerCase()}`] as const);
+
+function Members() {
+    const { user, canManage } = useAuth();
+    const confirm = useConfirm();
+    const [inviting, setInviting] = useState(false);
+    const [link, setLink] = useState<InviteResult>();
+    const members = useQuery({ queryKey: ['members'], queryFn: getMembers });
+    const change = useMutation({
+        mutationFn: ({ id, ...dto }: { id: string } & Parameters<typeof updateMember>[1]) =>
+            updateMember(id, dto),
+        onSuccess: () => toast.success('Access changed.'),
     });
-    const { data: templates = [] } = useQuery({
-        queryKey: ['communication-templates'],
-        queryFn: getCommunicationTemplates,
+    const resend = useMutation({ mutationFn: inviteMember, onSuccess: setLink });
+    const isOwner = user?.workspaceRole === 'owner';
+    const active = members.data?.filter((item) => item.status === 'active').length ?? 0;
+
+    return (
+        <Panel
+            title="Members"
+            flush
+            actions={
+                canManage && (
+                    <Button
+                        size="sm"
+                        variant="primary"
+                        icon={<Plus size={14} />}
+                        onClick={() => setInviting(true)}
+                    >
+                        Invite
+                    </Button>
+                )
+            }
+        >
+            <Loaded query={members}>
+                {(items) => (
+                    <ul className="list">
+                        {items.map((item) => {
+                            const name = item.user?.name ?? item.invitedEmail ?? 'Unknown';
+                            const self = item.user?.id === user?.id;
+                            const invited = item.status === 'invited';
+                            // Only an owner may change an owner, and nobody their own access.
+                            const canChange =
+                                canManage && !self && (item.role !== 'owner' || isOwner);
+                            return (
+                                <li key={item._id} className="list__row">
+                                    <Avatar name={name} />
+                                    <span className="grow">
+                                        <span className="strong">
+                                            {name} {self && <span className="caption">You</span>}
+                                        </span>
+                                        <span className="caption block">
+                                            {item.user && item.user.email !== name
+                                                ? item.user.email
+                                                : ROLES[item.role].can}
+                                        </span>
+                                    </span>
+                                    {invited && <Pill tone="warn">Invited</Pill>}
+                                    {item.status === 'disabled' && (
+                                        <Pill tone="danger">No access</Pill>
+                                    )}
+                                    <span className="small">{ROLES[item.role].label}</span>
+                                    {canChange ? (
+                                        <Menu
+                                            trigger={
+                                                <IconButton
+                                                    label={`Actions for ${name}`}
+                                                    icon={<Ellipsis size={18} />}
+                                                />
+                                            }
+                                        >
+                                            {invited ? (
+                                                <MenuItem
+                                                    onSelect={() =>
+                                                        resend.mutate({
+                                                            email: item.invitedEmail!,
+                                                            role: item.role,
+                                                        })
+                                                    }
+                                                >
+                                                    Send a new invite
+                                                </MenuItem>
+                                            ) : (
+                                                <>
+                                                    <MenuLabel>Change role to</MenuLabel>
+                                                    {(Object.keys(ROLES) as Membership['role'][])
+                                                        .filter((key) => key !== 'owner' || isOwner)
+                                                        .map((key) => (
+                                                            <MenuItem
+                                                                key={key}
+                                                                disabled={key === item.role}
+                                                                onSelect={async () => {
+                                                                    const yes = await confirm({
+                                                                        title: `Make ${name} ${/^[aeio]/i.test(key) ? 'an' : 'a'} ${ROLES[key].label.toLowerCase()}?`,
+                                                                        text: `${ROLES[key].can}.`,
+                                                                        action: 'Change role',
+                                                                    });
+                                                                    if (yes) {
+                                                                        change.mutate({
+                                                                            id: item._id,
+                                                                            role: key,
+                                                                        });
+                                                                    }
+                                                                }}
+                                                            >
+                                                                {ROLES[key].label}
+                                                            </MenuItem>
+                                                        ))}
+                                                </>
+                                            )}
+                                            <MenuLine />
+                                            {item.status === 'disabled' ? (
+                                                <MenuItem
+                                                    onSelect={() =>
+                                                        change.mutate({
+                                                            id: item._id,
+                                                            status: 'active',
+                                                        })
+                                                    }
+                                                >
+                                                    Give access back
+                                                </MenuItem>
+                                            ) : (
+                                                <MenuItem
+                                                    danger
+                                                    disabled={item.role === 'owner'}
+                                                    onSelect={async () => {
+                                                        const yes = await confirm({
+                                                            title: `Remove access for ${name}?`,
+                                                            text: invited
+                                                                ? 'Their invite link stops working.'
+                                                                : 'They are signed out of this workspace. Their work stays.',
+                                                            action: 'Remove access',
+                                                        });
+                                                        if (yes) {
+                                                            change.mutate({
+                                                                id: item._id,
+                                                                status: 'disabled',
+                                                            });
+                                                        }
+                                                    }}
+                                                >
+                                                    Remove access
+                                                </MenuItem>
+                                            )}
+                                        </Menu>
+                                    ) : (
+                                        canManage && <span className="btn--icon" />
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+            </Loaded>
+            {active === 1 && canManage && (
+                <p className="panel__foot muted">
+                    You are the only one here. Invite interviewers so they can add notes and
+                    reviews.
+                </p>
+            )}
+            {inviting && (
+                <InviteDialog
+                    onClose={() => setInviting(false)}
+                    onInvited={(result) => {
+                        setInviting(false);
+                        setLink(result);
+                    }}
+                />
+            )}
+            {link && <InviteLink invite={link} onClose={() => setLink(undefined)} />}
+        </Panel>
+    );
+}
+
+type InviteResult = Awaited<ReturnType<typeof inviteMember>>;
+
+function InviteDialog({
+    onClose,
+    onInvited,
+}: {
+    onClose: () => void;
+    onInvited: (result: InviteResult) => void;
+}) {
+    const [email, setEmail] = useState('');
+    const [role, setRole] = useState<Membership['role']>('recruiter');
+    const [checked, setChecked] = useState(false);
+    const valid = /^\S+@\S+\.\S+$/.test(email.trim());
+    const invite = useMutation({
+        mutationFn: () => inviteMember({ email: email.trim(), role }),
+        meta: { quiet: true },
+        onSuccess: onInvited,
     });
-    const { data: scorecardTemplates = [] } = useQuery({
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        setChecked(true);
+        if (valid) invite.mutate();
+    };
+    return (
+        <Dialog title="Invite someone" onClose={onClose}>
+            <form onSubmit={submit} noValidate>
+                <div className="dialog__body stack">
+                    <Field
+                        label="Email"
+                        error={checked && !valid ? 'Write a full email address.' : null}
+                    >
+                        <Input
+                            type="email"
+                            value={email}
+                            onChange={(event) => setEmail(event.target.value)}
+                        />
+                    </Field>
+                    <Field label="Role">
+                        <Select
+                            value={role}
+                            onChange={(event) => setRole(event.target.value as Membership['role'])}
+                            options={roleOptions(['recruiter', 'interviewer', 'viewer', 'admin'])}
+                        />
+                    </Field>
+                    {invite.error && <Note tone="danger">{invite.error.message}</Note>}
+                </div>
+                <div className="dialog__foot">
+                    <Button onClick={onClose}>Cancel</Button>
+                    <Button type="submit" variant="primary" busy={invite.isPending}>
+                        Invite
+                    </Button>
+                </div>
+            </form>
+        </Dialog>
+    );
+}
+
+function InviteLink({ invite, onClose }: { invite: InviteResult; onClose: () => void }) {
+    return (
+        <Dialog
+            title={invite.emailSent ? 'Invite sent' : 'Send them this link'}
+            description={
+                invite.emailSent
+                    ? `${invite.invitedEmail} got an email. You can also send the link yourself.`
+                    : `Email is not set up, so ${invite.invitedEmail} was not told yet.`
+            }
+            onClose={onClose}
+        >
+            <div className="dialog__body">
+                <CopyLink
+                    label="Invite link"
+                    hint={`Works for 7 days, only for ${invite.invitedEmail}. Older links stop working.`}
+                    url={invite.inviteUrl}
+                />
+            </div>
+        </Dialog>
+    );
+}
+
+function Scorecards() {
+    const { canEdit } = useAuth();
+    const confirm = useConfirm();
+    const [editing, setEditing] = useState<ScorecardTemplate | 'new'>();
+    const templates = useQuery({
         queryKey: ['scorecard-templates'],
         queryFn: getScorecardTemplates,
     });
-    const { data: auditLogs = [] } = useQuery({
-        queryKey: ['audit-logs'],
-        queryFn: () => getAuditLogs({ limit: 50 }),
-        enabled: canManage,
+    const remove = useMutation({
+        mutationFn: deleteScorecardTemplate,
+        onSuccess: () => toast.success('Template deleted.'),
     });
-
-    const templateMutation = useMutation({
-        mutationFn: () =>
-            createCommunicationTemplate({
-                name: templateName,
-                kind: templateKind,
-                subject: templateSubject,
-                body: templateBody,
-            }),
-        onSuccess: () => {
-            showSuccess('template-create', 'Email template saved.');
-            setTemplateName('');
-            setTemplateSubject('');
-            setTemplateBody('');
-            queryClient.invalidateQueries({ queryKey: ['communication-templates'] });
-        },
-        onError: (error: Error) => showError('template-create', error.message),
-    });
-    const scorecardTemplateMutation = useMutation({
-        mutationFn: () =>
-            createScorecardTemplate({
-                name: scorecardName,
-                roleFamily,
-                passingScore: 70,
-                competencies: scorecardCompetencies,
-            }),
-        onSuccess: () => {
-            showSuccess('scorecard-template-create', 'Scorecard template saved.');
-            setScorecardName('');
-            setRoleFamily('');
-            queryClient.invalidateQueries({ queryKey: ['scorecard-templates'] });
-        },
-        onError: (error: Error) => showError('scorecard-template-create', error.message),
-    });
-
-    const inviteMutation = useMutation({
-        mutationFn: () => inviteOrganizationMember({ email: inviteEmail, role: inviteRole }),
-        onSuccess: (invite) => {
-            showSuccess('invite-member', 'Invite created.');
-            setInviteEmail('');
-            queryClient.invalidateQueries({ queryKey: ['organization-members'] });
-            if (invite.inviteToken) {
-                navigator.clipboard?.writeText(invite.inviteToken).catch(() => undefined);
-            }
-        },
-        onError: (error: Error) => showError('invite-member', error.message),
-    });
-
-    const memberMutation = useMutation({
-        mutationFn: ({
-            id,
-            dto,
-        }: {
-            id: string;
-            dto: { role?: Membership['role']; status?: 'active' | 'disabled' };
-        }) => updateOrganizationMember(id, dto),
-        onSuccess: () => {
-            showSuccess('member-update', 'Member updated.');
-            queryClient.invalidateQueries({ queryKey: ['organization-members'] });
-        },
-        onError: (error: Error) => showError('member-update', error.message),
-    });
-
-    const billingMutation = useMutation({
-        mutationFn: createBillingCheckout,
-        onSuccess: (result) => {
-            if (result.mode === 'stripe') {
-                window.location.href = result.checkoutUrl;
-                return;
-            }
-            showSuccess('billing-upgrade', `Workspace upgraded to ${result.plan}.`);
-            queryClient.invalidateQueries({ queryKey: ['billing-status'] });
-            queryClient.invalidateQueries({ queryKey: ['current-organization'] });
-        },
-        onError: (error: Error) => showError('billing-upgrade', error.message),
-    });
-
     return (
-        <div className="settings-page">
-            <div>
-                <div
-                    className="page-title"
-                    style={{ display: 'flex', alignItems: 'center', gap: 10 }}
-                >
-                    <Settings size={22} /> Settings
-                </div>
-                <p className="text-muted" style={{ marginTop: 6 }}>
-                    {organization?.name ?? 'Workspace'} · {organization?.slug ?? 'workspace'}
-                </p>
-                {workspaces.length > 1 && (
-                    <select
-                        className="input"
-                        aria-label="Switch workspace"
-                        value={user?.defaultOrganizationId ?? ''}
-                        onChange={(event) => void switchWorkspace(event.target.value)}
-                        style={{ maxWidth: 320, marginTop: 10 }}
-                    >
-                        {workspaces.map((membership) => (
-                            <option key={membership._id} value={membership.organizationId}>
-                                {membership.organization?.name ?? 'Workspace'} · {membership.role}
-                            </option>
-                        ))}
-                    </select>
-                )}
-            </div>
-
-            <section className="card" style={{ padding: 20 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-                    <CreditCard size={17} />
-                    <h2 style={{ fontSize: 16, margin: 0 }}>Billing</h2>
-                </div>
-                <div className="settings-billing-grid">
-                    <div>
-                        <strong style={{ textTransform: 'capitalize' }}>
-                            {billing?.plan ?? 'free'} plan
-                        </strong>
-                        <div className="text-sm text-muted">
-                            Status: {billing?.subscriptionStatus ?? 'none'}
-                        </div>
-                    </div>
-                    <button
-                        className="btn btn--secondary btn--sm"
-                        disabled={
-                            !canManage || billingMutation.isPending || billing?.plan === 'pro'
-                        }
-                        onClick={() => billingMutation.mutate('pro')}
-                    >
-                        {billing?.plan === 'pro' ? 'Current plan' : 'Choose Pro'}
-                    </button>
-                    <button
-                        className="btn btn--primary btn--sm"
-                        disabled={
-                            !canManage ||
-                            billingMutation.isPending ||
-                            billing?.plan === 'enterprise'
-                        }
-                        onClick={() => billingMutation.mutate('enterprise')}
-                    >
-                        {billing?.plan === 'enterprise' ? 'Current plan' : 'Upgrade to Enterprise'}
-                    </button>
-                </div>
-            </section>
-
-            {canManage && (
-                <section className="card" style={{ padding: 20 }}>
-                    <div
-                        style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}
-                    >
-                        <Shield size={17} />
-                        <h2 style={{ fontSize: 16, margin: 0 }}>Audit log</h2>
-                    </div>
-                    <div style={{ display: 'grid', gap: 8, maxHeight: 420, overflow: 'auto' }}>
-                        {auditLogs.length === 0 && (
-                            <div className="text-sm text-muted">
-                                No audited workspace changes yet.
-                            </div>
-                        )}
-                        {auditLogs.map((entry) => (
-                            <div
-                                key={entry._id}
-                                style={{
-                                    display: 'grid',
-                                    gridTemplateColumns:
-                                        'minmax(170px, 1fr) minmax(120px, .8fr) auto',
-                                    gap: 10,
-                                    borderBottom: '1px solid var(--color-border)',
-                                    paddingBottom: 8,
-                                }}
-                            >
-                                <div>
-                                    <strong>
-                                        {entry.action.replace(/_/g, ' ').replace(/\./g, ' · ')}
-                                    </strong>
-                                    <div className="text-sm text-muted">
-                                        {entry.resourceType}
-                                        {entry.resourceId ? ` · ${entry.resourceId}` : ''}
-                                    </div>
-                                </div>
-                                <span className="text-sm text-muted">
-                                    {entry.actorUserId
-                                        ? (members.find(
-                                              (member) => member.userId === entry.actorUserId,
-                                          )?.user?.name ?? 'Former workspace member')
-                                        : 'System'}
-                                </span>
-                                <time className="text-sm text-muted">
-                                    {new Date(entry.createdAt).toLocaleString()}
-                                </time>
-                            </div>
-                        ))}
-                    </div>
-                </section>
+        <Panel
+            title="Scorecard templates"
+            flush
+            actions={
+                canEdit && (
+                    <Button size="sm" icon={<Plus size={14} />} onClick={() => setEditing('new')}>
+                        New template
+                    </Button>
+                )
+            }
+        >
+            <Loaded query={templates}>
+                {(items) =>
+                    items.length === 0 ? (
+                        <Empty title="No templates yet">
+                            Save a set of skills once and use it in every similar role.
+                        </Empty>
+                    ) : (
+                        <ul className="list">
+                            {items.map((item) => (
+                                <li key={item._id} className="list__row">
+                                    <span className="grow">
+                                        <span className="strong">{item.name}</span>
+                                        <span className="caption block">
+                                            {item.competencies
+                                                .map((skill) => skill.name)
+                                                .join(', ')}
+                                        </span>
+                                    </span>
+                                    {canEdit && (
+                                        <EditMenu
+                                            name={item.name}
+                                            onEdit={() => setEditing(item)}
+                                            onDelete={async () => {
+                                                const yes = await confirm({
+                                                    title: `Delete “${item.name}”?`,
+                                                    text: 'Roles that already use it keep their scorecard.',
+                                                    action: 'Delete',
+                                                });
+                                                if (yes) remove.mutate(item._id);
+                                            }}
+                                        />
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    )
+                }
+            </Loaded>
+            {editing && (
+                <ScorecardTemplateDialog
+                    template={editing === 'new' ? undefined : editing}
+                    onClose={() => setEditing(undefined)}
+                />
             )}
+        </Panel>
+    );
+}
 
-            <section className="card" style={{ padding: 20 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-                    <ListChecks size={17} />
-                    <h2 style={{ fontSize: 16, margin: 0 }}>Scorecard templates</h2>
-                </div>
-                <div className="settings-two-column-form">
-                    <label>
-                        <span className="label">Template name</span>
-                        <input
-                            className="input"
-                            value={scorecardName}
-                            onChange={(event) => setScorecardName(event.target.value)}
-                            placeholder="e.g. Engineering scorecard"
+function EditMenu({
+    name,
+    onEdit,
+    onDelete,
+}: {
+    name: string;
+    onEdit: () => void;
+    onDelete: () => void;
+}) {
+    return (
+        <Menu trigger={<IconButton label={`Actions for ${name}`} icon={<Ellipsis size={18} />} />}>
+            <MenuItem onSelect={onEdit}>Edit</MenuItem>
+            <MenuItem danger onSelect={onDelete}>
+                Delete
+            </MenuItem>
+        </Menu>
+    );
+}
+
+function ScorecardTemplateDialog({
+    template,
+    onClose,
+}: {
+    template?: ScorecardTemplate;
+    onClose: () => void;
+}) {
+    const [value, setValue] = useState<ScorecardInput>({
+        name: template?.name ?? '',
+        passingScore: template?.passingScore ?? 70,
+        competencies: template?.competencies ?? [
+            { id: 'skill-1', name: '', description: '', weight: 100 },
+        ],
+    });
+    const [checked, setChecked] = useState(false);
+    const problem = scorecardProblem(value);
+    const save = useMutation({
+        mutationFn: () =>
+            saveScorecardTemplate(
+                { ...value, roleFamily: template?.roleFamily ?? value.name },
+                template?._id,
+            ),
+        meta: { quiet: true },
+        onSuccess: () => {
+            toast.success('Template saved.');
+            onClose();
+        },
+    });
+    return (
+        <Dialog
+            title={template ? 'Edit template' : 'New scorecard template'}
+            look="side"
+            onClose={onClose}
+        >
+            <form
+                noValidate
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    setChecked(true);
+                    if (!problem) save.mutate();
+                }}
+            >
+                <div className="dialog__body stack">
+                    <Field label="Name">
+                        <Input
+                            value={value.name}
+                            placeholder="Backend engineer"
+                            onChange={(event) => setValue({ ...value, name: event.target.value })}
                         />
-                    </label>
-                    <label>
-                        <span className="label">Role family</span>
-                        <input
-                            className="input"
-                            value={roleFamily}
-                            onChange={(event) => setRoleFamily(event.target.value)}
-                            placeholder="e.g. Engineering"
-                        />
-                    </label>
+                    </Field>
+                    <ScorecardFields value={value} onChange={setValue} />
+                    {checked && problem && <Note tone="danger">{problem}</Note>}
+                    {save.error && <Note tone="danger">{save.error.message}</Note>}
                 </div>
-                <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
-                    {scorecardCompetencies.map((competency, index) => (
-                        <div
-                            key={competency.id}
-                            className="scorecard-competency-row"
-                            style={{
-                                display: 'grid',
-                                gridTemplateColumns: '1fr 1.4fr 90px auto',
-                                gap: 8,
-                            }}
-                        >
-                            <input
-                                className="input"
-                                value={competency.name}
-                                onChange={(event) =>
-                                    setScorecardCompetencies((items) =>
-                                        items.map((item, itemIndex) =>
-                                            itemIndex === index
-                                                ? { ...item, name: event.target.value }
-                                                : item,
-                                        ),
-                                    )
-                                }
+                <div className="dialog__foot">
+                    <Button onClick={onClose}>Cancel</Button>
+                    <Button type="submit" variant="primary" busy={save.isPending}>
+                        Save
+                    </Button>
+                </div>
+            </form>
+        </Dialog>
+    );
+}
+
+const KINDS = [
+    ['outreach', 'First contact'],
+    ['interview_invite', 'About an interview'],
+    ['rejection', 'Rejection'],
+] as const;
+
+function EmailTemplates() {
+    const { canEdit } = useAuth();
+    const confirm = useConfirm();
+    const [editing, setEditing] = useState<CommunicationTemplate | 'new'>();
+    const templates = useQuery({ queryKey: ['email-templates'], queryFn: getEmailTemplates });
+    const remove = useMutation({
+        mutationFn: deleteEmailTemplate,
+        onSuccess: () => toast.success('Template deleted.'),
+    });
+    return (
+        <Panel
+            title="Email templates"
+            flush
+            actions={
+                canEdit && (
+                    <Button size="sm" icon={<Plus size={14} />} onClick={() => setEditing('new')}>
+                        New template
+                    </Button>
+                )
+            }
+        >
+            <Loaded query={templates}>
+                {(items) =>
+                    items.length === 0 ? (
+                        <Empty title="No templates yet">
+                            Write a message once and reuse it when you email a candidate.
+                        </Empty>
+                    ) : (
+                        <ul className="list">
+                            {items.map((item) => (
+                                <li key={item._id} className="list__row">
+                                    <span className="grow">
+                                        <span className="strong">{item.name}</span>
+                                        <span className="caption block">{item.subject}</span>
+                                    </span>
+                                    <Pill>{KINDS.find(([key]) => key === item.kind)?.[1]}</Pill>
+                                    {canEdit && (
+                                        <EditMenu
+                                            name={item.name}
+                                            onEdit={() => setEditing(item)}
+                                            onDelete={async () => {
+                                                const yes = await confirm({
+                                                    title: `Delete “${item.name}”?`,
+                                                    text: 'Emails already sent stay in the conversation.',
+                                                    action: 'Delete',
+                                                });
+                                                if (yes) remove.mutate(item._id);
+                                            }}
+                                        />
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    )
+                }
+            </Loaded>
+            {editing && (
+                <EmailTemplateDialog
+                    template={editing === 'new' ? undefined : editing}
+                    onClose={() => setEditing(undefined)}
+                />
+            )}
+        </Panel>
+    );
+}
+
+function EmailTemplateDialog({
+    template,
+    onClose,
+}: {
+    template?: CommunicationTemplate;
+    onClose: () => void;
+}) {
+    const [form, setForm] = useState<TemplateInput>({
+        name: template?.name ?? '',
+        kind: template?.kind ?? 'outreach',
+        subject: template?.subject ?? '',
+        body: template?.body ?? '',
+    });
+    const ready = form.name.trim().length >= 2 && form.subject.trim() && form.body.trim();
+    const save = useMutation({
+        mutationFn: () => saveEmailTemplate(form, template?._id),
+        meta: { quiet: true },
+        onSuccess: () => {
+            toast.success('Template saved.');
+            onClose();
+        },
+    });
+    return (
+        <Dialog
+            title={template ? 'Edit template' : 'New email template'}
+            look="wide"
+            onClose={onClose}
+        >
+            <form
+                noValidate
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (ready) save.mutate();
+                }}
+            >
+                <div className="dialog__body stack">
+                    <div className="grid-2">
+                        <Field label="Name">
+                            <Input
+                                value={form.name}
+                                onChange={(event) => setForm({ ...form, name: event.target.value })}
                             />
-                            <input
-                                className="input"
-                                value={competency.description}
+                        </Field>
+                        <Field label="Used for">
+                            <Select
+                                value={form.kind}
                                 onChange={(event) =>
-                                    setScorecardCompetencies((items) =>
-                                        items.map((item, itemIndex) =>
-                                            itemIndex === index
-                                                ? { ...item, description: event.target.value }
-                                                : item,
-                                        ),
-                                    )
-                                }
-                            />
-                            <input
-                                className="input"
-                                type="number"
-                                min={1}
-                                max={100}
-                                value={competency.weight}
-                                onChange={(event) =>
-                                    setScorecardCompetencies((items) =>
-                                        items.map((item, itemIndex) =>
-                                            itemIndex === index
-                                                ? { ...item, weight: Number(event.target.value) }
-                                                : item,
-                                        ),
-                                    )
-                                }
-                            />
-                            <button
-                                className="btn btn--secondary btn--sm"
-                                aria-label={`Remove ${competency.name}`}
-                                disabled={!canManage || scorecardCompetencies.length === 1}
-                                onClick={() =>
-                                    setScorecardCompetencies((items) =>
-                                        items.filter((_, itemIndex) => itemIndex !== index),
-                                    )
-                                }
-                            >
-                                <Trash2 size={13} />
-                            </button>
-                        </div>
-                    ))}
-                </div>
-                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                    <button
-                        className="btn btn--secondary btn--sm"
-                        onClick={() =>
-                            setScorecardCompetencies((items) => [
-                                ...items,
-                                {
-                                    id: `competency-${Date.now()}`,
-                                    name: 'New competency',
-                                    description: '',
-                                    weight: 10,
-                                },
-                            ])
-                        }
-                    >
-                        <Plus size={13} /> Add competency
-                    </button>
-                    <button
-                        className="btn btn--primary btn--sm"
-                        disabled={!canSaveScorecard || scorecardTemplateMutation.isPending}
-                        onClick={() => scorecardTemplateMutation.mutate()}
-                    >
-                        Save template
-                    </button>
-                    <span
-                        className={`settings-weight-total${competencyWeightTotal === 100 ? ' is-valid' : ''}`}
-                    >
-                        Total weight: {competencyWeightTotal}/100
-                    </span>
-                </div>
-                <div style={{ display: 'grid', gap: 8, marginTop: 14 }}>
-                    {scorecardTemplates.map((template) => (
-                        <div
-                            key={template._id}
-                            style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                border: '1px solid var(--color-border)',
-                                borderRadius: 8,
-                                padding: 10,
-                            }}
-                        >
-                            <div>
-                                <strong>{template.name}</strong>
-                                <div className="text-sm text-muted">
-                                    {template.roleFamily} · {template.competencies.length}{' '}
-                                    competencies
-                                </div>
-                            </div>
-                            <button
-                                className="btn btn--secondary btn--sm"
-                                aria-label={`Delete ${template.name}`}
-                                disabled={!canManage}
-                                onClick={() =>
-                                    void deleteScorecardTemplate(template._id).then(() =>
-                                        queryClient.invalidateQueries({
-                                            queryKey: ['scorecard-templates'],
-                                        }),
-                                    )
-                                }
-                            >
-                                <Trash2 size={13} />
-                            </button>
-                        </div>
-                    ))}
-                </div>
-            </section>
-
-            <section className="card" style={{ padding: 20 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-                    <Mail size={17} />
-                    <h2 style={{ fontSize: 16, margin: 0 }}>Email templates</h2>
-                </div>
-                <div className="settings-email-form">
-                    <input
-                        className="input"
-                        value={templateName}
-                        onChange={(event) => setTemplateName(event.target.value)}
-                        placeholder="Template name"
-                    />
-                    <select
-                        className="input"
-                        value={templateKind}
-                        onChange={(event) =>
-                            setTemplateKind(event.target.value as typeof templateKind)
-                        }
-                    >
-                        <option value="outreach">Outreach</option>
-                        <option value="rejection">Rejection</option>
-                        <option value="interview_invite">Interview invite</option>
-                    </select>
-                    <input
-                        className="input"
-                        style={{ gridColumn: '1 / -1' }}
-                        value={templateSubject}
-                        onChange={(event) => setTemplateSubject(event.target.value)}
-                        placeholder="Subject — use {{candidateName}} and {{jobTitle}}"
-                    />
-                    <textarea
-                        className="input"
-                        style={{ gridColumn: '1 / -1' }}
-                        rows={4}
-                        value={templateBody}
-                        onChange={(event) => setTemplateBody(event.target.value)}
-                        placeholder="Message body"
-                    />
-                    <button
-                        className="btn btn--primary"
-                        disabled={
-                            !canManage ||
-                            templateMutation.isPending ||
-                            !templateName ||
-                            !templateSubject ||
-                            !templateBody
-                        }
-                        onClick={() => templateMutation.mutate()}
-                    >
-                        Save template
-                    </button>
-                </div>
-                <div style={{ display: 'grid', gap: 8, marginTop: 14 }}>
-                    {templates.map((template) => (
-                        <div
-                            key={template._id}
-                            style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                border: '1px solid var(--color-border)',
-                                borderRadius: 8,
-                                padding: 10,
-                            }}
-                        >
-                            <div>
-                                <strong>{template.name}</strong>
-                                <div className="text-sm text-muted">
-                                    {template.kind} · {template.subject}
-                                </div>
-                            </div>
-                            <button
-                                className="btn btn--secondary btn--sm"
-                                aria-label={`Delete ${template.name}`}
-                                disabled={!canManage}
-                                onClick={() =>
-                                    void deleteCommunicationTemplate(template._id).then(() =>
-                                        queryClient.invalidateQueries({
-                                            queryKey: ['communication-templates'],
-                                        }),
-                                    )
-                                }
-                            >
-                                <Trash2 size={13} />
-                            </button>
-                        </div>
-                    ))}
-                </div>
-            </section>
-
-            <section className="card" style={{ padding: 20 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-                    <Users size={17} />
-                    <h2 style={{ fontSize: 16, margin: 0 }}>Team Members</h2>
-                </div>
-
-                <form
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        inviteMutation.mutate();
-                    }}
-                    style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'minmax(180px, 1fr) 160px auto',
-                        gap: 10,
-                        marginBottom: 16,
-                    }}
-                    className="settings-invite-form"
-                >
-                    <input
-                        className="input"
-                        type="email"
-                        required
-                        value={inviteEmail}
-                        onChange={(event) => setInviteEmail(event.target.value)}
-                        placeholder="teammate@company.com"
-                    />
-                    <select
-                        className="input"
-                        value={inviteRole}
-                        onChange={(event) => setInviteRole(event.target.value as typeof inviteRole)}
-                    >
-                        <option value="admin">Admin</option>
-                        <option value="recruiter">Recruiter</option>
-                        <option value="interviewer">Interviewer</option>
-                        <option value="viewer">Viewer</option>
-                    </select>
-                    <button
-                        className="btn btn--primary"
-                        disabled={!canManage || inviteMutation.isPending}
-                    >
-                        <Send size={14} /> Invite
-                    </button>
-                </form>
-
-                <div style={{ display: 'grid', gap: 8 }}>
-                    {members.map((member) => (
-                        <div
-                            key={member._id}
-                            style={{
-                                display: 'grid',
-                                gridTemplateColumns: '1fr 150px 120px auto',
-                                gap: 10,
-                                alignItems: 'center',
-                                border: '1px solid var(--color-border)',
-                                borderRadius: 8,
-                                padding: 10,
-                            }}
-                            className="settings-member-row"
-                        >
-                            <div>
-                                <strong>
-                                    {member.user?.name || member.invitedEmail || 'Member'}
-                                </strong>
-                                <div className="text-sm text-muted">
-                                    {member.user?.email || member.invitedEmail} · {member.status}
-                                </div>
-                            </div>
-                            <select
-                                className="input"
-                                value={member.role}
-                                disabled={!canManage || member.role === 'owner'}
-                                onChange={(event) =>
-                                    memberMutation.mutate({
-                                        id: member._id,
-                                        dto: { role: event.target.value as Membership['role'] },
+                                    setForm({
+                                        ...form,
+                                        kind: event.target.value as TemplateInput['kind'],
                                     })
                                 }
-                            >
-                                <option value="owner">Owner</option>
-                                <option value="admin">Admin</option>
-                                <option value="recruiter">Recruiter</option>
-                                <option value="interviewer">Interviewer</option>
-                                <option value="viewer">Viewer</option>
-                            </select>
-                            <span className="text-sm text-muted">
-                                <Shield size={13} /> {member.role}
-                            </span>
-                            {member.role !== 'owner' && (
-                                <button
-                                    className="btn btn--secondary btn--sm"
-                                    disabled={!canManage || memberMutation.isPending}
-                                    onClick={() =>
-                                        memberMutation.mutate({
-                                            id: member._id,
-                                            dto: {
-                                                status:
-                                                    member.status === 'disabled'
-                                                        ? 'active'
-                                                        : 'disabled',
-                                            },
-                                        })
-                                    }
-                                >
-                                    {member.status === 'disabled' ? 'Enable' : 'Disable'}
-                                </button>
+                                options={KINDS}
+                            />
+                        </Field>
+                    </div>
+                    <Field label="Subject">
+                        <Input
+                            value={form.subject}
+                            onChange={(event) => setForm({ ...form, subject: event.target.value })}
+                        />
+                    </Field>
+                    <Field
+                        label="Message"
+                        hint="{{candidateName}}, {{jobTitle}} and {{companyName}} are filled in for each person."
+                    >
+                        <Textarea
+                            rows={9}
+                            value={form.body}
+                            onChange={(event) => setForm({ ...form, body: event.target.value })}
+                        />
+                    </Field>
+                    {save.error && <Note tone="danger">{save.error.message}</Note>}
+                </div>
+                <div className="dialog__foot">
+                    <Button onClick={onClose}>Cancel</Button>
+                    <Button type="submit" variant="primary" disabled={!ready} busy={save.isPending}>
+                        Save
+                    </Button>
+                </div>
+            </form>
+        </Dialog>
+    );
+}
+
+const PLANS = { free: 'Free', pro: 'Pro', enterprise: 'Enterprise' };
+
+const USAGE = { roles: 'Active roles', candidates: 'Candidates', members: 'Members' };
+
+function Billing() {
+    const [params] = useSearchParams();
+    const confirm = useConfirm();
+    const billing = useQuery({ queryKey: ['billing'], queryFn: getBilling });
+    const integrations = useQuery({ queryKey: ['integrations'], queryFn: getIntegrations });
+    const checkout = useMutation({
+        mutationFn: startCheckout,
+        onSuccess: ({ mode, checkoutUrl }) => {
+            if (mode === 'stripe') window.location.assign(checkoutUrl);
+            else toast.success('Plan changed.');
+        },
+    });
+    const result = params.get('billing');
+    return (
+        <div className="stack">
+            {result === 'success' && (
+                <Note tone="good">
+                    Payment received. Your plan updates here within a minute or two.
+                </Note>
+            )}
+            {result === 'cancelled' && <Note>Payment was cancelled. Nothing was charged.</Note>}
+            <Panel title="Plan">
+                <Loaded query={billing} rows={2}>
+                    {(data) => (
+                        <div className="stack">
+                            <div>
+                                <p className="figure">{PLANS[data.plan]}</p>
+                                {data.subscriptionStatus === 'past_due' && (
+                                    <Note tone="warn">The last payment did not go through.</Note>
+                                )}
+                                {data.currentPeriodEnd && (
+                                    <p className="muted">
+                                        Current period ends {shortDate(data.currentPeriodEnd)}.
+                                    </p>
+                                )}
+                            </div>
+                            {data.usage && (
+                                <ul className="stack stack--12">
+                                    {data.usage.map(({ key, used, limit }) => (
+                                        <li key={key} className="usage">
+                                            <span>{USAGE[key]}</span>
+                                            <span className="num">
+                                                {limit === null ? `${used}` : `${used} of ${limit}`}
+                                            </span>
+                                            {limit !== null && (
+                                                <Meter
+                                                    label={USAGE[key]}
+                                                    value={Math.min(100, (used / limit) * 100)}
+                                                />
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {integrations.data?.payments ? (
+                                <div className="row row--wrap">
+                                    {(['pro', 'enterprise'] as const)
+                                        .filter((plan) => plan !== data.plan)
+                                        .map((plan) => (
+                                            <Button
+                                                key={plan}
+                                                busy={
+                                                    checkout.isPending &&
+                                                    checkout.variables === plan
+                                                }
+                                                onClick={async () => {
+                                                    const yes = await confirm({
+                                                        title: `Go to payment for ${PLANS[plan]}?`,
+                                                        text: 'The price shows on the next page, before you pay.',
+                                                        action: 'Continue',
+                                                    });
+                                                    if (yes) checkout.mutate(plan);
+                                                }}
+                                            >
+                                                Change to {PLANS[plan]}
+                                            </Button>
+                                        ))}
+                                </div>
+                            ) : (
+                                <div>
+                                    <ButtonLink to="/contact">Contact us to change plan</ButtonLink>
+                                </div>
                             )}
                         </div>
-                    ))}
+                    )}
+                </Loaded>
+            </Panel>
+        </div>
+    );
+}
+
+const ACTIONS: Record<string, string> = {
+    'billing.checkout_started': 'started a payment',
+    'billing.plan_changed': 'changed the plan',
+    'candidate.applied': 'received an application',
+    'candidate.created': 'added a candidate',
+    'candidate.email_sent': 'emailed a candidate',
+    'candidate.exported': 'downloaded a candidate’s data',
+    'candidate.imported': 'imported candidates',
+    'candidate.list_exported': 'exported the candidate list',
+    'candidate.merged': 'merged two candidates',
+    'candidate.privacy_deleted': 'deleted a candidate',
+    'candidate.updated': 'changed a candidate',
+    'comment.created': 'commented',
+    'evaluation.reviewed': 'checked a scorecard',
+    'evaluation.score_overridden': 'changed a score',
+    'hiring_decision.created': 'made a hiring decision',
+    'interview.booking_link_created': 'made a link to choose an interview time',
+    'interview.booking_sent': 'let a candidate choose an interview time',
+    'interview.cancelled': 'cancelled an interview',
+    'interview.deleted': 'deleted an interview',
+    'interview.invite_previewed': 'prepared an interview invite',
+    'interview.invite_sent': 'sent an interview invite',
+    'job.updated': 'changed a role',
+    'job.published': 'published a role',
+    'job.unpublished': 'stopped applications for a role',
+    'job.deleted': 'archived a role',
+    'member.invited': 'invited a member',
+    'member.joined': 'joined the workspace',
+    'member.updated': 'changed a member’s access',
+    'offer.accepted': 'recorded an accepted offer',
+    'offer.created': 'wrote an offer',
+    'offer.declined': 'recorded a declined offer',
+    'offer.sent': 'sent an offer',
+    'offer.withdrawn': 'withdrew an offer',
+    'organization.updated': 'changed the careers page',
+    'organization.renamed': 'renamed the workspace',
+    'review.created': 'asked for a review',
+    'review.updated': 'answered a review',
+};
+
+function Activity() {
+    const { nameOf } = useMemberName();
+    const [type, setType] = useState('');
+    const logs = useQuery({
+        queryKey: ['audit', type],
+        queryFn: () => getAuditLogs({ resourceType: type || undefined, limit: 200 }),
+    });
+    return (
+        <Panel
+            title="Activity log"
+            flush
+            actions={
+                <Select
+                    aria-label="Show"
+                    value={type}
+                    onChange={(event) => setType(event.target.value)}
+                    options={[
+                        ['', 'Everything'],
+                        ['candidate', 'Candidates'],
+                        ['interview', 'Interviews'],
+                        ['evaluation', 'Scorecards'],
+                        ['member', 'Members'],
+                    ]}
+                />
+            }
+        >
+            <Loaded query={logs}>
+                {(items) =>
+                    items.length === 0 ? (
+                        <Empty title="Nothing here yet">
+                            Exports, deletions, decisions and access changes are recorded here.
+                        </Empty>
+                    ) : (
+                        <ul className="list">
+                            {items.map((item) => (
+                                <li key={item._id} className="list__row">
+                                    <span className="grow">
+                                        <span className="strong">
+                                            {item.actorUserId ? nameOf(item.actorUserId) : 'System'}
+                                        </span>{' '}
+                                        {ACTIONS[item.action] ?? item.action.replace(/[._]/g, ' ')}
+                                    </span>
+                                    <span className="caption">{dateTime(item.createdAt)}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )
+                }
+            </Loaded>
+        </Panel>
+    );
+}
+
+function Account() {
+    const { user, logout } = useAuth();
+    const theme = useTheme();
+    const reset = useMutation({
+        mutationFn: () => requestPasswordReset(user!.email),
+        onSuccess: () =>
+            toast.success('If email is set up, a link to change your password is on its way.'),
+    });
+    return (
+        <div className="stack">
+            <Panel title="You">
+                <dl className="facts">
+                    <dt>Name</dt>
+                    <dd>{user?.name}</dd>
+                    <dt>Email</dt>
+                    <dd>{user?.email}</dd>
+                    <dt>Role</dt>
+                    <dd>
+                        {user?.workspaceRole &&
+                            `${ROLES[user.workspaceRole].label}: ${ROLES[user.workspaceRole].can.toLowerCase()}`}
+                    </dd>
+                </dl>
+            </Panel>
+            <Panel title="Colours">
+                <Toggles<ThemeChoice>
+                    label="Colours"
+                    value={theme}
+                    onChange={setTheme}
+                    options={[
+                        ['system', 'Same as device'],
+                        ['light', 'Light'],
+                        ['dark', 'Dark'],
+                    ]}
+                />
+            </Panel>
+            <Panel title="Password and sign-in">
+                <div className="row row--wrap">
+                    <Button busy={reset.isPending} onClick={() => reset.mutate()}>
+                        Email me a password link
+                    </Button>
+                    <Button onClick={logout}>Sign out</Button>
                 </div>
-            </section>
+            </Panel>
         </div>
     );
 }

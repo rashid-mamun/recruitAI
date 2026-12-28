@@ -1,0 +1,346 @@
+.app {
+    min-height: 100dvh;
+    padding-left: var(--nav);
+}
+
+.app--narrow {
+    --nav: 60px;
+}
+
+.app main {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 24px 32px 48px;
+}
+
+.skip {
+    position: fixed;
+    top: -60px;
+    left: 8px;
+    z-index: 80;
+    padding: 10px 16px;
+    border-radius: var(--r2);
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.skip:focus {
+    top: 8px;
+}
+
+.nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: var(--nav);
+    padding: 14px 12px;
+    background: var(--deep);
+    color: var(--on-deep);
+    overflow-y: auto;
+}
+
+.nav,
+.topbar {
+    --focus: var(--sun);
+}
+
+.nav .btn,
+.topbar .btn {
+    color: var(--on-deep-2);
+}
+
+.nav .btn:hover,
+.topbar .btn:hover {
+    background: var(--deep-active);
+    color: var(--on-deep);
+}
+
+.nav__top,
+.nav__foot {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.nav__foot {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--deep-line);
+}
+
+.nav__workspace,
+.nav__account {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    gap: 10px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px;
+    border: 0;
+    border-radius: var(--r2);
+    background: none;
+    font-weight: 600;
+    text-align: left;
+}
+
+button.nav__workspace:hover,
+.nav__account:hover {
+    background: var(--deep-active);
+}
+
+.nav__account {
+    font-weight: 500;
+}
+
+.nav__me {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.nav__workspace .company-logo {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 12px;
+}
+
+.nav__workspace img.company-logo {
+    padding: 3px;
+}
+
+.nav__workspace .company-logo--letters {
+    background: #ffffff;
+    color: #0c3b2d;
+}
+
+.nav__me {
+    border-radius: 50%;
+    background: var(--sun);
+    color: var(--on-sun);
+}
+
+.nav__search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    padding: 0 11px;
+    border: 1px solid var(--deep-input);
+    border-radius: var(--r2);
+    background: var(--deep-raised);
+    color: var(--on-deep-2);
+}
+
+.nav__search:hover {
+    border-color: var(--deep-outline);
+}
+
+.nav__search kbd {
+    margin-left: auto;
+    font: inherit;
+    font-size: 12px;
+}
+
+.nav__link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: var(--r2);
+    color: var(--on-deep-2);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.nav__link + .nav__link {
+    margin-top: 2px;
+}
+
+.nav__link:hover {
+    background: var(--deep-raised);
+    color: var(--on-deep);
+}
+
+.nav__link.active {
+    background: var(--deep-active);
+    color: var(--on-deep);
+}
+
+.nav__count {
+    min-width: 20px;
+    margin-left: auto;
+    padding: 1px 6px;
+    border-radius: 9px;
+    background: var(--sun);
+    color: var(--on-sun);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+}
+
+.has-dot {
+    position: relative;
+}
+
+.has-dot::after {
+    content: '';
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--dot);
+}
+
+/* Only icons: when the person asks for it, and on a tablet. */
+.app--narrow .nav .nav__name,
+.app--narrow .nav__link > span,
+.app--narrow .nav__search > span,
+.app--narrow .nav__search kbd {
+    display: none;
+}
+
+.app--narrow .nav {
+    padding-inline: 6px;
+}
+
+.app--narrow .nav__top,
+.app--narrow .nav__foot {
+    flex-direction: column;
+}
+
+.app--narrow .nav__workspace,
+.app--narrow .nav__account {
+    flex: none;
+}
+
+.app--narrow .nav__link,
+.app--narrow .nav__search {
+    justify-content: center;
+    padding: 0;
+}
+
+.app--narrow .nav__count {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 17px;
+    padding: 0 4px;
+    font-size: 11px;
+}
+
+.topbar,
+.bottombar {
+    display: none;
+}
+
+@media (max-width: 1023px) {
+    .app main {
+        padding: 20px 20px 40px;
+    }
+
+    .nav__link {
+        min-height: 44px;
+    }
+}
+
+@media (max-width: 639px) {
+    .app {
+        padding: 0 0 calc(60px + env(safe-area-inset-bottom));
+    }
+
+    .app main {
+        padding: 16px 16px 32px;
+    }
+
+    .nav {
+        display: none;
+    }
+
+    .topbar .nav__workspace {
+        justify-content: flex-start;
+        padding-left: 0;
+    }
+
+    .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        height: 56px;
+        padding: 0 8px 0 16px;
+        background: var(--deep);
+        color: var(--on-deep);
+    }
+
+    .bottombar {
+        position: fixed;
+        inset: auto 0 0;
+        z-index: 20;
+        display: flex;
+        padding-bottom: env(safe-area-inset-bottom);
+        border-top: 1px solid var(--line);
+        background: var(--panel);
+    }
+
+    .bottombar__item {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        min-width: 0;
+        height: 60px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--text-2);
+        font-size: 12px;
+        font-weight: 500;
+        text-decoration: none;
+    }
+
+    .bottombar__item.active {
+        color: var(--accent);
+    }
+}
+
+.search-group + .search-group {
+    margin-top: 16px;
+}
+
+.search-hit {
+    display: grid;
+    gap: 0;
+    padding: 8px 10px;
+    border-radius: var(--r2);
+    color: inherit;
+    text-decoration: none;
+}
+
+.search-hit:hover,
+.search-hit:focus {
+    background: var(--well);
+}
+
+.full-page {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+}

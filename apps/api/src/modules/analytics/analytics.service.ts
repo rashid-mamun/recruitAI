@@ -1,98 +1,158 @@
-import { Job } from '@/modules/jobs/job.model';
+import mongoose from 'mongoose';
 import { Candidate } from '@/modules/candidates/candidate.model';
 import { Interview } from '@/modules/interviews/interview.model';
 import { Evaluation } from '@/modules/evaluations/evaluation.model';
 import { HiringDecision } from '@/modules/decisions/hiring-decision.model';
+import { countStages, liveJobIds, percent } from '@/modules/candidates/candidate.stats';
+import { organizationObjectId } from '@/utils/tenant';
 
-export async function getAnalytics(organizationId: string, jobId?: string) {
-    const scope: Record<string, unknown> = { organizationId };
-    if (jobId) scope.jobId = jobId;
-    const [jobs, candidates, interviews, evaluations, decisions] = await Promise.all([
-        Job.find(jobId ? { _id: jobId, organizationId } : { organizationId }).lean(),
-        Candidate.find(scope).lean(),
-        Interview.find(scope).lean(),
-        Evaluation.find(scope).lean(),
-        HiringDecision.find(scope).lean(),
-    ]);
-    const contacted = candidates.filter(candidate => candidate.contactedAt).length;
-    const responded = candidates.filter(candidate => candidate.respondedAt).length;
-    const completedInterviews = interviews.filter(interview =>
-        ['completed', 'analysis_ready', 'reviewed'].includes(interview.status)
-    ).length;
-    const scores = evaluations.map(item => item.overallScore);
-    const shortlistHours = decisions
-        .filter(item => item.decision === 'shortlist')
-        .map(item => {
-            const candidate = candidates.find(
-                value => value._id.toString() === item.candidateId.toString()
-            );
-            return candidate ? (+item.createdAt - +candidate.createdAt) / 3_600_000 : null;
-        })
-        .filter((value): value is number => value !== null && value >= 0);
+const FUNNEL = [
+    'new',
+    'sourced',
+    'scored',
+    'contacted',
+    'responded',
+    'interested',
+    'scheduling',
+    'not_interested',
+    'rejected',
+    'hired',
+] as const;
+const DECISIONS = ['shortlist', 'hold', 'reject', 'offer', 'hired'];
 
-    const funnel = Object.fromEntries(
-        [
-            'new',
-            'sourced',
-            'scored',
-            'contacted',
-            'responded',
-            'interested',
-            'not_interested',
-            'rejected',
-            'hired',
-        ].map(status => [
-            status,
-            candidates.filter(candidate => candidate.status === status).length,
-        ])
+/** Numbers for the people added, and the interviews and decisions made, between two dates. */
+export async function getAnalytics(
+    organizationId: string,
+    { jobId, from, to }: { jobId?: string; from?: Date; to?: Date } = {}
+) {
+    const live = await liveJobIds(organizationId);
+    const jobIds = jobId ? live.filter(id => id.toString() === jobId) : live;
+    // Aggregations do not convert strings to ids the way queries do.
+    const match = {
+        organizationId: organizationObjectId(organizationId),
+        jobId: { $in: jobIds },
+        ...(from || to
+            ? { createdAt: { ...(from && { $gte: from }), ...(to && { $lte: to }) } }
+            : {}),
+    };
+
+    const [stages, reach, sources, interviews, scores, decisions, shortlistHours] =
+        await Promise.all([
+            countStages(jobIds, organizationId, match),
+            Promise.all([
+                Candidate.countDocuments({ ...match, contactedAt: { $ne: null } }),
+                Candidate.countDocuments({
+                    ...match,
+                    contactedAt: { $ne: null },
+                    respondedAt: { $ne: null },
+                }),
+            ]),
+            Candidate.aggregate([
+                { $match: match },
+                {
+                    $group: {
+                        _id: { $ifNull: ['$source', 'unknown'] },
+                        candidates: { $sum: 1 },
+                        hired: { $sum: { $cond: [{ $eq: ['$status', 'hired'] }, 1, 0] } },
+                        averageScore: { $avg: '$score.value' },
+                    },
+                },
+                { $sort: { candidates: -1 } },
+            ]),
+            countBy(Interview, match, '$status'),
+            Evaluation.aggregate([
+                { $match: match },
+                {
+                    $group: {
+                        _id: {
+                            $switch: {
+                                branches: [
+                                    { case: { $lt: ['$overallScore', 50] }, then: '0-49' },
+                                    { case: { $lt: ['$overallScore', 70] }, then: '50-69' },
+                                    { case: { $lt: ['$overallScore', 85] }, then: '70-84' },
+                                ],
+                                default: '85-100',
+                            },
+                        },
+                        count: { $sum: 1 },
+                        sum: { $sum: '$overallScore' },
+                    },
+                },
+            ]),
+            countBy(HiringDecision, match, '$decision'),
+            averageShortlistHours(match),
+        ]);
+
+    const [contacted, responded] = reach;
+    const interviewTotal = [...interviews.values()].reduce((sum, count) => sum + count, 0);
+    const interviewsDone = ['completed', 'analysis_ready', 'reviewed'].reduce(
+        (sum, status) => sum + (interviews.get(status) ?? 0),
+        0
     );
-    const sourceQuality = Object.values(
-        candidates.reduce<
-            Record<
-                string,
-                { source: string; candidates: number; hired: number; averageScore: number }
-            >
-        >((acc, candidate) => {
-            const source = candidate.source || 'unknown';
-            acc[source] ??= { source, candidates: 0, hired: 0, averageScore: 0 };
-            acc[source].candidates += 1;
-            if (candidate.status === 'hired') acc[source].hired += 1;
-            acc[source].averageScore += candidate.score?.value ?? 0;
-            return acc;
-        }, {})
-    ).map(item => ({
-        ...item,
-        averageScore: item.candidates ? Math.round(item.averageScore / item.candidates) : 0,
-        hireRate: item.candidates ? Math.round((item.hired / item.candidates) * 100) : 0,
-    }));
+    const evaluated = scores.reduce((sum, item) => sum + item.count, 0);
 
     return {
-        totals: { jobs: jobs.length, candidates: candidates.length, interviews: interviews.length },
-        responseRate: contacted ? Math.round((responded / contacted) * 100) : 0,
-        interviewCompletionRate: interviews.length
-            ? Math.round((completedInterviews / interviews.length) * 100)
+        totals: { jobs: jobIds.length, candidates: stages.total, interviews: interviewTotal },
+        responseRate: percent(responded, contacted) ?? 0,
+        interviewCompletionRate: percent(interviewsDone, interviewTotal) ?? 0,
+        averageScore: evaluated
+            ? Math.round(scores.reduce((sum, item) => sum + item.sum, 0) / evaluated)
             : 0,
-        averageScore: scores.length
-            ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
-            : 0,
-        timeToShortlistHours: shortlistHours.length
-            ? Math.round(shortlistHours.reduce((a, b) => a + b, 0) / shortlistHours.length)
-            : null,
-        scoreDistribution: [
-            { range: '0-49', count: scores.filter(score => score < 50).length },
-            { range: '50-69', count: scores.filter(score => score >= 50 && score < 70).length },
-            { range: '70-84', count: scores.filter(score => score >= 70 && score < 85).length },
-            { range: '85-100', count: scores.filter(score => score >= 85).length },
-        ],
-        funnel,
-        sourceQuality,
+        timeToShortlistHours: shortlistHours,
+        scoreDistribution: ['0-49', '50-69', '70-84', '85-100'].map(range => ({
+            range,
+            count: (scores.find(item => item._id === range)?.count ?? 0) as number,
+        })),
+        funnel: Object.fromEntries(FUNNEL.map(status => [status, stages.in(status)])),
+        sourceQuality: sources.map(item => ({
+            source: (item._id || 'unknown') as string,
+            candidates: item.candidates as number,
+            hired: item.hired as number,
+            // Average of scored candidates only; an unscored one is not a zero.
+            averageScore: Math.round(item.averageScore ?? 0),
+            hireRate: percent(item.hired, item.candidates) ?? 0,
+        })),
         decisionCounts: Object.fromEntries(
-            ['shortlist', 'hold', 'reject', 'offer', 'hired'].map(value => [
-                value,
-                decisions.filter(item => item.decision === value).length,
-            ])
+            DECISIONS.map(value => [value, decisions.get(value) ?? 0])
         ),
     };
+}
+
+async function countBy(
+    model: mongoose.Model<any>,
+    match: Record<string, unknown>,
+    field: string
+): Promise<Map<string, number>> {
+    const rows = await model.aggregate([
+        { $match: match },
+        { $group: { _id: field, count: { $sum: 1 } } },
+    ]);
+    return new Map(rows.map(row => [row._id, row.count]));
+}
+
+async function averageShortlistHours(match: Record<string, unknown>): Promise<number | null> {
+    const [row] = await HiringDecision.aggregate([
+        { $match: { ...match, decision: 'shortlist' } },
+        {
+            $lookup: {
+                from: Candidate.collection.name,
+                localField: 'candidateId',
+                foreignField: '_id',
+                as: 'candidate',
+            },
+        },
+        { $unwind: '$candidate' },
+        {
+            $project: {
+                hours: {
+                    $divide: [{ $subtract: ['$createdAt', '$candidate.createdAt'] }, 3_600_000],
+                },
+            },
+        },
+        { $match: { hours: { $gte: 0 } } },
+        { $group: { _id: null, average: { $avg: '$hours' } } },
+    ]);
+    return row ? Math.round(row.average) : null;
 }
 
 export function analyticsCsv(data: Awaited<ReturnType<typeof getAnalytics>>): string {

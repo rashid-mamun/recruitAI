@@ -1,3 +1,4 @@
+import { withLogo } from '@/modules/organizations/workspace-settings';
 import jwt from 'jsonwebtoken';
 import axios from 'axios';
 import crypto from 'crypto';
@@ -6,10 +7,13 @@ import { Session } from './session.model';
 import { env } from '@/config/env';
 import { AppError, ConflictError } from '@/middleware/errorHandler';
 import {
+    acceptInvite,
+    previewInvite,
     ensureDefaultOrganization,
     createDefaultOrganizationForUser,
 } from '@/modules/organizations/organization.service';
-import { sendPasswordResetEmail } from '@/services/email.service';
+import { isEmailDeliveryConfigured, sendPasswordResetEmail } from '@/services/email.service';
+import { needsVerification, startVerification } from './verification';
 import type { RegisterDto, LoginDto, GoogleLoginDto } from './auth.schema';
 import type { IOrganization } from '@/types';
 import { Membership } from '@/modules/organizations/membership.model';
@@ -23,6 +27,8 @@ interface UserResponse {
     name: string;
     email: string;
     role: string;
+    /** True when the person still has to open the link we emailed. */
+    needsVerification: boolean;
     defaultOrganizationId?: string | null;
     organization?: IOrganization | null;
 }
@@ -44,12 +50,21 @@ interface GoogleTokenInfo {
     name?: string;
 }
 
+const ACCESS_TOKEN_TTL = '15m';
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 /**
- * Generate JWT token for a user
+ * Short-lived access token. `sid` ties it to a session, so signing out or
+ * resetting the password ends access at once instead of when the token expires.
  */
-function generateToken(userId: string, role: string, organizationId?: string | null): string {
-    return jwt.sign({ userId, role, organizationId }, env.JWT_SECRET, {
-        expiresIn: '7d',
+function generateToken(
+    userId: string,
+    role: string,
+    organizationId: string,
+    sessionId: string
+): string {
+    return jwt.sign({ userId, role, organizationId, sid: sessionId }, env.JWT_SECRET, {
+        expiresIn: ACCESS_TOKEN_TTL,
     });
 }
 
@@ -62,8 +77,9 @@ function formatUserResponse(user: any, organization?: IOrganization | null): Use
         name: user.name,
         email: user.email,
         role: user.role,
+        needsVerification: needsVerification(user),
         defaultOrganizationId: user.defaultOrganizationId?.toString?.() ?? null,
-        organization: organization ?? null,
+        organization: withLogo(organization),
     };
 }
 
@@ -79,28 +95,39 @@ export async function registerUser(
         throw new ConflictError('User already exists with this email');
     }
 
+    if (dto.inviteToken) {
+        const invite = await previewInvite(dto.inviteToken);
+        if (invite.email !== dto.email.toLowerCase()) {
+            throw new AppError(
+                'This invite was sent to a different email address',
+                403,
+                'INVITE_EMAIL_MISMATCH'
+            );
+        }
+    }
+
     const user = await User.create({
         name: dto.name,
         email: dto.email,
         password: dto.password,
         role: 'recruiter',
+        // The workspace that invited them vouches for this address.
+        emailVerified: Boolean(dto.inviteToken),
     });
+
+    // Someone who was invited joins that workspace, and does not need an empty one of their own.
+    if (dto.inviteToken) {
+        const { organizationId } = await acceptInvite(dto.inviteToken, user._id.toString());
+        const organization = await ensureDefaultOrganization(user, organizationId.toString());
+        user.defaultOrganizationId = organization._id as any;
+        return startSession(user, organization, context);
+    }
 
     const organization = await createDefaultOrganizationForUser(user);
     user.defaultOrganizationId = organization._id as any;
+    await startVerification(user as any);
 
-    const token = generateToken(user._id as unknown as string, user.role, organization._id);
-    const refreshToken = await createSession(
-        user._id as unknown as string,
-        organization._id,
-        context
-    );
-
-    return {
-        user: formatUserResponse(user, organization),
-        token,
-        refreshToken,
-    };
+    return startSession(user, organization, context);
 }
 
 /**
@@ -143,18 +170,7 @@ export async function loginUser(
     }
 
     const organization = await ensureDefaultOrganization(user);
-    const token = generateToken(user._id as unknown as string, user.role, organization._id);
-    const refreshToken = await createSession(
-        user._id as unknown as string,
-        organization._id,
-        context
-    );
-
-    return {
-        user: formatUserResponse(user, organization),
-        token,
-        refreshToken,
-    };
+    return startSession(user, organization, context);
 }
 
 /**
@@ -204,6 +220,7 @@ export async function loginWithGoogle(
             email,
             authProvider: 'google',
             googleId: profile.sub,
+            emailVerified: true,
             role: 'recruiter',
         });
         const organization = await createDefaultOrganizationForUser(user);
@@ -225,30 +242,31 @@ export async function loginWithGoogle(
     }
 
     const organization = await ensureDefaultOrganization(user);
-    const token = generateToken(user._id as unknown as string, user.role, organization._id);
-    const refreshToken = await createSession(
-        user._id as unknown as string,
-        organization._id,
-        context
-    );
-
-    return {
-        user: formatUserResponse(user, organization),
-        token,
-        refreshToken,
-    };
+    return startSession(user, organization, context);
 }
 
 export async function refreshSession(
     refreshToken: string,
     context: { userAgent?: string; ip?: string } = {}
 ): Promise<AuthResult> {
-    const tokenHash = hashRefreshToken(refreshToken);
-    const session = await Session.findOne({
-        refreshTokenHash: tokenHash,
-        revokedAt: null,
-        expiresAt: { $gt: new Date() },
-    });
+    const nextRefreshToken = newRefreshToken();
+    // Swapping the hash in one step means a refresh token can only be used once.
+    const session = await Session.findOneAndUpdate(
+        {
+            refreshTokenHash: hashRefreshToken(refreshToken),
+            revokedAt: null,
+            expiresAt: { $gt: new Date() },
+        },
+        {
+            $set: {
+                refreshTokenHash: hashRefreshToken(nextRefreshToken),
+                expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+                ...(context.userAgent ? { userAgent: context.userAgent.slice(0, 500) } : {}),
+                ...(context.ip ? { ip: context.ip } : {}),
+            },
+        },
+        { returnDocument: 'after' }
+    );
 
     if (!session) {
         throw new AppError('Invalid refresh token', 401, 'INVALID_REFRESH_TOKEN');
@@ -259,24 +277,23 @@ export async function refreshSession(
         throw new AppError('User not found', 404);
     }
 
-    session.revokedAt = new Date();
-    await session.save();
-
     const organization = await ensureDefaultOrganization(
         user,
         session.organizationId?.toString() ?? null
     );
-    const organizationId = organization._id;
-    const token = generateToken(user._id as unknown as string, user.role, organizationId);
-    const nextRefreshToken = await createSession(
-        user._id as unknown as string,
-        organizationId,
-        context
-    );
+    if (session.organizationId?.toString() !== organization._id.toString()) {
+        session.organizationId = organization._id as any;
+        await session.save();
+    }
 
     return {
         user: formatUserResponse(user, organization),
-        token,
+        token: generateToken(
+            user._id.toString(),
+            user.role,
+            organization._id.toString(),
+            session._id.toString()
+        ),
         refreshToken: nextRefreshToken,
     };
 }
@@ -295,12 +312,25 @@ export async function logout(refreshToken?: string, userId?: string): Promise<vo
     }
 }
 
-export async function requestPasswordReset(email: string): Promise<{ resetToken?: string }> {
+/**
+ * Email a reset link. The token must never reach the HTTP response: whoever
+ * asks for a reset is not necessarily the owner of the account.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+    // Checked before the user lookup so the answer is the same for every address.
+    if (env.NODE_ENV === 'production' && !isEmailDeliveryConfigured()) {
+        throw new AppError(
+            'Password reset is unavailable because email is not set up. Contact your administrator.',
+            503,
+            'EMAIL_NOT_CONFIGURED'
+        );
+    }
+
     const user = await User.findOne({ email: email.toLowerCase() }).select(
         '+resetPasswordTokenHash +resetPasswordExpiresAt'
     );
 
-    if (!user) return {};
+    if (!user) return;
 
     const resetToken = crypto.randomBytes(32).toString('base64url');
     user.resetPasswordTokenHash = hashRefreshToken(resetToken);
@@ -312,9 +342,6 @@ export async function requestPasswordReset(email: string): Promise<{ resetToken?
         name: user.name,
         resetUrl: `${env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(resetToken)}`,
     });
-
-    if (env.NODE_ENV === 'production' && env.EMAIL_DELIVERY_MODE !== 'preview') return {};
-    return { resetToken };
 }
 
 export async function confirmPasswordReset(token: string, password: string): Promise<void> {
@@ -328,6 +355,8 @@ export async function confirmPasswordReset(token: string, password: string): Pro
     }
 
     user.password = password;
+    // Opening the reset link shows that the address is theirs.
+    user.emailVerified = true;
     user.resetPasswordTokenHash = null;
     user.resetPasswordExpiresAt = null;
     user.failedLoginAttempts = 0;
@@ -368,29 +397,37 @@ export async function switchWorkspace(
     }
     user.defaultOrganizationId = organization._id as any;
     await user.save();
-    const refreshToken = await createSession(userId, organizationId, context);
+    return startSession(user, organization as unknown as IOrganization, context);
+}
+
+async function startSession(
+    user: any,
+    organization: IOrganization,
+    context: { userAgent?: string; ip?: string } = {}
+): Promise<AuthResult> {
+    const refreshToken = newRefreshToken();
+    const session = await Session.create({
+        userId: user._id,
+        organizationId: organization._id,
+        refreshTokenHash: hashRefreshToken(refreshToken),
+        userAgent: context.userAgent?.slice(0, 500) ?? null,
+        ip: context.ip ?? null,
+        expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+    });
     return {
-        user: formatUserResponse(user, organization as unknown as IOrganization),
-        token: generateToken(userId, user.role, organizationId),
+        user: formatUserResponse(user, organization),
+        token: generateToken(
+            user._id.toString(),
+            user.role,
+            organization._id.toString(),
+            session._id.toString()
+        ),
         refreshToken,
     };
 }
 
-async function createSession(
-    userId: string,
-    organizationId?: string | null,
-    context: { userAgent?: string; ip?: string } = {}
-): Promise<string> {
-    const refreshToken = crypto.randomBytes(48).toString('base64url');
-    await Session.create({
-        userId,
-        organizationId: organizationId || null,
-        refreshTokenHash: hashRefreshToken(refreshToken),
-        userAgent: context.userAgent?.slice(0, 500) ?? null,
-        ip: context.ip ?? null,
-        expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 30),
-    });
-    return refreshToken;
+function newRefreshToken(): string {
+    return crypto.randomBytes(48).toString('base64url');
 }
 
 function hashRefreshToken(token: string): string {

@@ -9,7 +9,7 @@ import { Candidate } from '@/modules/candidates/candidate.model';
 import { Job as JobModel } from '@/modules/jobs/job.model';
 import { Message } from '@/modules/candidates/message.model';
 import { markProcessing, markCompleted, markFailed } from '@/modules/tasks/task.service';
-import { sendTaskCompletedEmail, sendTaskFailedEmail } from '@/services/email.service';
+import { sendTaskFailedEmail } from '@/services/email.service';
 import { NotFoundError } from '@/middleware/errorHandler';
 import type { OutreachJobData } from '@/queues';
 
@@ -93,23 +93,23 @@ export function startOutreachWorker(): Worker {
                 length: messageContent.length,
             });
 
-            const message = await Message.create({
-                candidateId,
-                jobId,
-                content: messageContent,
-                channel: 'linkedin',
-                source: usedFallback ? 'fallback' : 'ai',
-                status: 'pending',
-            });
+            // Only a draft: no provider delivers it. Drafting again replaces the unsent one.
+            const message = await Message.findOneAndUpdate(
+                { candidateId, jobId, role: 'ai', status: 'pending' },
+                {
+                    $set: {
+                        content: messageContent,
+                        channel: 'linkedin',
+                        source: usedFallback ? 'fallback' : 'ai',
+                    },
+                },
+                { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
+            );
 
-            await job.updateProgress(75);
-
-            await message.updateOne({ status: 'sent', sentAt: new Date() });
-
-            await Candidate.findByIdAndUpdate(candidateId, {
-                $set: { status: 'contacted', contactedAt: new Date() },
-                $push: { outreachMessages: message._id },
-            });
+            await Candidate.updateOne(
+                { _id: candidateId },
+                { $addToSet: { outreachMessages: message._id } }
+            );
 
             await job.updateProgress(95);
 
@@ -117,21 +117,9 @@ export function startOutreachWorker(): Worker {
                 messageId: message._id.toString(),
                 channel: 'linkedin',
                 source: usedFallback ? 'fallback' : 'ai',
-                sentAt: new Date().toISOString(),
             });
 
             await job.updateProgress(100);
-
-            await sendTaskCompletedEmail({
-                taskType: 'outreach',
-                taskId,
-                result: {
-                    candidateId,
-                    messageId: message._id.toString(),
-                    channel: 'linkedin',
-                    source: usedFallback ? 'fallback' : 'ai',
-                },
-            });
 
             logger.info('OutreachWorker: completed', { candidateId, messageId: message._id });
             return { messageId: message._id.toString() };

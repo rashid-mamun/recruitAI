@@ -231,4 +231,106 @@ describe('Organization tenancy flow', () => {
         expect(billingStatusRes.body.data.plan).toBe('pro');
         expect(billingStatusRes.body.data.subscriptionStatus).toBe('active');
     });
+
+    describe('member role protection', () => {
+        const updateMember = (token: string, id: unknown, dto: object) =>
+            request(app)
+                .patch(`/api/organizations/current/members/${id}`)
+                .set('Authorization', `Bearer ${token}`)
+                .send(dto);
+
+        async function join(
+            owner: Awaited<ReturnType<typeof register>>,
+            role: string,
+            name: string
+        ) {
+            const member = await register(`${name}-${Date.now()}@example.com`);
+            const invite = await request(app)
+                .post('/api/organizations/current/invites')
+                .set('Authorization', `Bearer ${owner.token}`)
+                .send({ email: member.user.email, role });
+            const accepted = await request(app)
+                .post('/api/organizations/invites/accept')
+                .set('Authorization', `Bearer ${member.token}`)
+                .send({ token: invite.body.data.inviteToken });
+            expect(accepted.status).toBe(200);
+            const switched = await request(app)
+                .post('/api/auth/switch-workspace')
+                .set('Authorization', `Bearer ${member.token}`)
+                .send({ organizationId: owner.organizationId });
+            return {
+                token: switched.body.data.token as string,
+                membershipId: accepted.body.data._id as string,
+            };
+        }
+
+        it('stops an admin from becoming owner or removing the owner', async () => {
+            const owner = await register(`role-owner-${Date.now()}@example.com`);
+            const admin = await join(owner, 'admin', 'role-admin');
+            const ownerMembership = await Membership.findOne({
+                organizationId: owner.organizationId,
+                role: 'owner',
+            });
+
+            const promote = await updateMember(admin.token, admin.membershipId, { role: 'owner' });
+            const demote = await updateMember(admin.token, ownerMembership!._id, {
+                role: 'viewer',
+            });
+            expect(promote.status).toBe(403);
+            expect(demote.status).toBe(403);
+            expect((await Membership.findById(admin.membershipId))?.role).toBe('admin');
+            expect((await Membership.findById(ownerMembership!._id))?.role).toBe('owner');
+        });
+
+        it('keeps at least one owner but lets ownership be handed over', async () => {
+            const owner = await register(`last-owner-${Date.now()}@example.com`);
+            const member = await join(owner, 'recruiter', 'next-owner');
+            const ownerMembership = await Membership.findOne({
+                organizationId: owner.organizationId,
+                role: 'owner',
+            });
+
+            const early = await updateMember(owner.token, ownerMembership!._id, { role: 'admin' });
+            expect(early.status).toBe(400);
+            expect(early.body.code).toBe('OWNER_REQUIRED');
+
+            expect(
+                (await updateMember(owner.token, member.membershipId, { role: 'owner' })).status
+            ).toBe(200);
+            expect(
+                (await updateMember(owner.token, ownerMembership!._id, { role: 'admin' })).status
+            ).toBe(200);
+        });
+
+        it('does not activate an invite nobody accepted, even after disabling it', async () => {
+            const owner = await register(`invite-owner-${Date.now()}@example.com`);
+            const invite = await request(app)
+                .post('/api/organizations/current/invites')
+                .set('Authorization', `Bearer ${owner.token}`)
+                .send({ email: `pending-${Date.now()}@example.com`, role: 'recruiter' });
+            const id = invite.body.data._id;
+
+            expect((await updateMember(owner.token, id, { status: 'active' })).status).toBe(400);
+            expect((await updateMember(owner.token, id, { status: 'disabled' })).status).toBe(200);
+            const res = await updateMember(owner.token, id, { status: 'active' });
+            expect(res.status).toBe(400);
+            expect(res.body.code).toBe('INVITE_NOT_ACCEPTED');
+        });
+
+        it('only lets the invited email accept an invite', async () => {
+            const owner = await register(`bind-owner-${Date.now()}@example.com`);
+            const other = await register(`bind-other-${Date.now()}@example.com`);
+            const invite = await request(app)
+                .post('/api/organizations/current/invites')
+                .set('Authorization', `Bearer ${owner.token}`)
+                .send({ email: `bind-invited-${Date.now()}@example.com`, role: 'admin' });
+
+            const res = await request(app)
+                .post('/api/organizations/invites/accept')
+                .set('Authorization', `Bearer ${other.token}`)
+                .send({ token: invite.body.data.inviteToken });
+            expect(res.status).toBe(403);
+            expect(res.body.code).toBe('INVITE_EMAIL_MISMATCH');
+        });
+    });
 });

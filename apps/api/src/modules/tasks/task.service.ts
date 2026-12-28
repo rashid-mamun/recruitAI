@@ -43,7 +43,7 @@ export async function updateTask(
     const updatedTask = await Task.findByIdAndUpdate(
         taskId,
         { $set: updates },
-        { new: true }
+        { returnDocument: 'after' }
     ).lean();
     if (updatedTask) {
         // Publish to Redis instead of local SSE, so Express picks it up

@@ -5,6 +5,8 @@ import { organizationObjectId } from '@/utils/tenant';
 
 export async function recordAuditLog(opts: {
     req?: Request;
+    /** Workspace the event belongs to, when it is not the signed-in one. */
+    organizationId?: string;
     action: string;
     resourceType: string;
     resourceId?: string | null;
@@ -12,10 +14,11 @@ export async function recordAuditLog(opts: {
     after?: Record<string, unknown> | null;
 }): Promise<void> {
     const user = opts.req ? (opts.req as any).user : null;
-    if (!user?.organizationId) return;
+    const organizationId = opts.organizationId ?? user?.organizationId;
+    if (!organizationId) return;
 
     await AuditLog.create({
-        organizationId: organizationObjectId(user.organizationId),
+        organizationId: organizationObjectId(organizationId),
         actorUserId: user?.userId ?? user?.id ?? null,
         action: opts.action,
         resourceType: opts.resourceType,

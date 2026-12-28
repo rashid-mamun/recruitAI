@@ -1,4 +1,6 @@
 import request from 'supertest';
+import { env } from '@/config/env';
+import { sendPasswordResetEmail } from '@/services/email.service';
 import { createApp } from '@/app';
 import { User } from '@/modules/auth/user.model';
 import axios from 'axios';
@@ -10,7 +12,7 @@ describe('Auth Routes (Integration)', () => {
         name: 'Integration Test User',
         email: 'test@example.com',
         password: 'Password123!',
-        role: 'recruiter',
+        role: 'recruiter' as const,
     };
 
     describe('POST /api/auth/register', () => {
@@ -253,7 +255,7 @@ describe('Auth Routes (Integration)', () => {
     });
 
     describe('POST /api/auth/password-reset', () => {
-        it('issues a development reset token and allows password reset', async () => {
+        it('emails the reset link without exposing the token, and the link resets the password', async () => {
             await request(app)
                 .post('/api/auth/register')
                 .send({
@@ -267,10 +269,13 @@ describe('Auth Routes (Integration)', () => {
 
             expect(requestRes.status).toBe(200);
             expect(requestRes.body.data.message).toContain('If that email exists');
-            expect(requestRes.body.data.resetToken).toBeTruthy();
+            expect(Object.keys(requestRes.body.data)).toEqual(['message']);
+            const { resetUrl } = jest.mocked(sendPasswordResetEmail).mock.calls[0][0];
+            const token = new URL(resetUrl).searchParams.get('token');
+            expect(JSON.stringify(requestRes.body)).not.toContain(token);
 
             const confirmRes = await request(app).post('/api/auth/password-reset/confirm').send({
-                token: requestRes.body.data.resetToken,
+                token,
                 password: 'NewPassword123!',
             });
 
@@ -291,7 +296,30 @@ describe('Auth Routes (Integration)', () => {
                 .send({ email: 'missing@example.com' });
 
             expect(res.status).toBe(200);
-            expect(res.body.data.resetToken).toBeUndefined();
+            expect(Object.keys(res.body.data)).toEqual(['message']);
+            expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+        });
+
+        it('says so in production when email is not set up, for known and unknown emails', async () => {
+            await request(app)
+                .post('/api/auth/register')
+                .send({ ...testUser, email: 'known@example.com' });
+
+            const originalEnv = env.NODE_ENV;
+            env.NODE_ENV = 'production';
+            try {
+                for (const email of ['known@example.com', 'missing@example.com']) {
+                    const res = await request(app)
+                        .post('/api/auth/password-reset/request')
+                        .send({ email });
+                    expect(res.status).toBe(503);
+                    expect(res.body.code).toBe('EMAIL_NOT_CONFIGURED');
+                    expect(res.body.data).toBeUndefined();
+                }
+            } finally {
+                env.NODE_ENV = originalEnv;
+            }
+            expect(sendPasswordResetEmail).not.toHaveBeenCalled();
         });
     });
 });

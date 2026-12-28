@@ -6,7 +6,6 @@ import { logger } from '@/config/logger';
 import { Candidate } from '@/modules/candidates/candidate.model';
 import { Job as JobModel } from '@/modules/jobs/job.model';
 import { createSourcingProvider } from '@/modules/sourcing/providers/provider.factory';
-import { mockProvider } from '@/modules/sourcing/providers/mock.provider';
 import { duckduckgoProvider } from '@/modules/sourcing/providers/duckduckgo.provider';
 import type { SourcingProvider } from '@/modules/sourcing/providers/provider.interface';
 import { scoringQueue } from '@/queues';
@@ -17,15 +16,14 @@ import {
     markFailed,
     createTask,
 } from '@/modules/tasks/task.service';
-import { sendTaskCompletedEmail, sendTaskFailedEmail } from '@/services/email.service';
+import { sendTaskFailedEmail } from '@/services/email.service';
 
 export function startSourcingWorker(): Worker {
-    const provider = createSourcingProvider();
-
     const worker = new Worker<SourcingJobData>(
         'sourcing',
         async (job: Job<SourcingJobData>) => {
             const { taskId, jobId, query, limit } = job.data;
+            const provider = createSourcingProvider();
 
             logger.info('SourcingWorker: started', {
                 taskId,
@@ -45,22 +43,16 @@ export function startSourcingWorker(): Worker {
             let rawCandidates;
             let resolvedProviderName = provider.name;
 
-            // ── Provider chain: primary → DuckDuckGo (free) → Mock ─
-            const providerChain: Array<{ p: SourcingProvider; label: string }> = [
-                { p: provider, label: provider.name },
-                { p: duckduckgoProvider, label: 'duckduckgo' },
-                { p: mockProvider, label: 'mock' },
-            ];
-
-            // Skip DuckDuckGo if primary is already DuckDuckGo or Mock
-            const chain = providerChain.filter(
-                (entry, idx) => !(idx > 0 && provider.name === entry.label)
-            );
+            // Another live search may stand in for a failed one. Sample people never do.
+            const chain: SourcingProvider[] = ['mock', 'duckduckgo'].includes(provider.name)
+                ? [provider]
+                : [provider, duckduckgoProvider];
 
             let lastError: unknown;
             let succeeded = false;
 
-            for (const { p, label } of chain) {
+            for (const p of chain) {
+                const label = p.name;
                 try {
                     rawCandidates = await p.search(query, limit);
                     resolvedProviderName = label;
@@ -164,12 +156,6 @@ export function startSourcingWorker(): Worker {
             });
             await job.updateProgress(100);
 
-            await sendTaskCompletedEmail({
-                taskType: 'sourcing',
-                taskId,
-                result: { added, skipped, total: rawCandidates.length, provider: provider.name },
-            });
-
             return { added, skipped };
         },
         {
@@ -198,10 +184,6 @@ export function startSourcingWorker(): Worker {
         }
     });
 
-    logger.info('✅  SourcingWorker started', {
-        primaryProvider: provider.name,
-        fallbackChain: `${provider.name} → duckduckgo → mock`,
-        concurrency: 3,
-    });
+    logger.info('✅  SourcingWorker started', { concurrency: 3 });
     return worker;
 }

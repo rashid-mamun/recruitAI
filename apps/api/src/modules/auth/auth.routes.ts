@@ -107,6 +107,8 @@ router.post('/password-reset/confirm', authLimiter, AuthController.confirmPasswo
  */
 router.post('/google', authLimiter, AuthController.googleLogin);
 router.post('/refresh', authLimiter, AuthController.refresh);
+router.post('/verify-email', authLimiter, AuthController.verifyEmail);
+router.post('/verify-email/send', authLimiter, protect, AuthController.sendVerification);
 router.post('/logout', protect, AuthController.logout);
 router.post('/switch-workspace', protect, AuthController.switchWorkspace);
 

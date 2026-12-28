@@ -227,6 +227,7 @@ async function main() {
         const definition = jobs[jobIndex];
         const job = await Job.create({
             ...definition,
+            requirements: [...definition.requirements],
             organizationId,
             sourcingQueries: [marker, `${definition.title} Bangladesh`],
         });
@@ -259,7 +260,7 @@ async function main() {
                 linkedinUrl: `https://linkedin.com/in/${slug}-demo`,
                 headline: `${title} at ${company}`,
                 summary: `${name} has demonstrated ownership, clear communication, and measurable delivery in fast-moving teams.`,
-                skills,
+                skills: [...skills],
                 experience: `${5 + (candidateCursor % 5)} years of relevant experience`,
                 location:
                     candidateCursor % 3 === 0 ? 'Chattogram, Bangladesh' : 'Dhaka, Bangladesh',
@@ -387,7 +388,7 @@ async function main() {
                             label: 'Ownership',
                             quote: segments[1].text,
                             speaker: 'Candidate',
-                            segmentId: segments[1]._id,
+                            segmentId: segments[1]._id.toString(),
                         },
                     ],
                     recommendation: score >= 90 ? 'strong_yes' : score >= 80 ? 'yes' : 'maybe',

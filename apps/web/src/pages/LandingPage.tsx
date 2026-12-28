@@ -1,176 +1,259 @@
-import { Link } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import {
-    ArrowRight,
-    BarChart3,
-    FileText,
-    MessageSquare,
-    ShieldCheck,
-    Sparkles,
-} from 'lucide-react';
+import { Check } from 'lucide-react';
+import { PublicShell } from '@/app/PublicShell';
 import { useAuth } from '@/contexts/AuthContext';
+import { Avatar, ButtonLink, usePageTitle } from '@/ui';
+import { brandStyle } from '@/utils/brand';
 
-const heroImage =
-    'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1800&q=80';
+const STEPS = [
+    [
+        'Describe the role',
+        'Your needs become a scorecard, so everyone is judged on the same skills.',
+    ],
+    ['Collect people', 'They apply on your page, or you add resumes and CSV files.'],
+    ['Interview and decide', 'Compare people side by side, then send the offer.'],
+] as const;
+
+const PROMISES = [
+    ['Every score has a reason', 'You see what counted for a person and what to ask about.'],
+    ['Your team can change any score', 'And write down why, so the next person knows.'],
+    ['Hiring stays with your team', 'Every offer is sent by a person, never by AI.'],
+] as const;
 
 export default function LandingPage() {
-    const { isAuthenticated } = useAuth();
-
+    usePageTitle('Hire on evidence');
     return (
-        <main style={{ minHeight: '100vh', background: 'var(--bg-primary)' }}>
-            <section
-                style={{
-                    minHeight: '88vh',
-                    display: 'flex',
-                    alignItems: 'center',
-                    backgroundImage: `linear-gradient(90deg, rgba(7,10,22,0.86), rgba(7,10,22,0.58), rgba(7,10,22,0.22)), url(${heroImage})`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                    padding: '32px min(6vw, 72px)',
-                }}
-            >
-                <div style={{ maxWidth: 760 }}>
-                    <div
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            border: '1px solid rgba(255,255,255,0.24)',
-                            borderRadius: 999,
-                            padding: '6px 12px',
-                            color: '#dbeafe',
-                            fontSize: 13,
-                            marginBottom: 18,
-                        }}
-                    >
-                        <Sparkles size={14} />
-                        <span>Free-first AI recruiting intelligence</span>
+        <PublicShell
+            top={
+                <div className="hero">
+                    <div>
+                        <h1>Hire on evidence, not on memory</h1>
+                        <p>
+                            Collect applications, compare people on the same skills, book interviews
+                            and send offers, all in one place.
+                        </p>
+                        <Start />
                     </div>
-                    <h1
-                        style={{
-                            fontSize: 64,
-                            lineHeight: 0.96,
-                            margin: 0,
-                            color: '#fff',
-                            letterSpacing: 0,
-                        }}
-                    >
-                        RecruitAI
-                    </h1>
-                    <p
-                        style={{
-                            maxWidth: 660,
-                            color: 'rgba(255,255,255,0.82)',
-                            fontSize: 18,
-                            lineHeight: 1.6,
-                            margin: '22px 0 28px',
-                        }}
-                    >
-                        Capture interviews, analyze evidence, score candidates on structured
-                        scorecards, compare finalists, and generate leadership-ready reports.
-                    </p>
-                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                        <Link className="btn btn--primary" to="/contact">
-                            Request Demo <ArrowRight size={16} />
-                        </Link>
-                        <Link
-                            className="btn btn--secondary"
-                            to={isAuthenticated ? '/jobs' : '/login'}
-                            style={{
-                                color: '#fff',
-                                borderColor: 'rgba(255,255,255,0.38)',
-                                background: 'rgba(255,255,255,0.12)',
-                                backdropFilter: 'blur(10px)',
-                            }}
-                        >
-                            {isAuthenticated ? 'Open Dashboard' : 'Sign In'}
-                        </Link>
-                    </div>
+                    <HeroPicture />
                 </div>
-            </section>
-
-            <section style={{ padding: '56px min(6vw, 72px)' }}>
-                <div
-                    style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                        gap: 14,
-                    }}
+            }
+            bottom={
+                <div className="closing">
+                    <h2>Open your first role today</h2>
+                    <Start />
+                </div>
+            }
+        >
+            <div className="home">
+                <section className="home__steps">
+                    <h2>From open role to hire, in three steps</h2>
+                    <ol className="trio">
+                        {STEPS.map(([title, text]) => (
+                            <li key={title}>
+                                <h3>{title}</h3>
+                                <p>{text}</p>
+                            </li>
+                        ))}
+                    </ol>
+                    <picture>
+                        <source
+                            media="(max-width: 639px)"
+                            srcSet="/product-phone.webp"
+                            width={780}
+                            height={1688}
+                        />
+                        <img
+                            className="home__shot"
+                            src="/product.webp"
+                            width={2880}
+                            height={2000}
+                            loading="lazy"
+                            alt="The Today page, with people who wait for an answer, interviews to review and the plan for this week."
+                        />
+                    </picture>
+                </section>
+                <Feature
+                    title="People apply on your own careers page"
+                    text="Publish a role and share one link. It carries your logo and colour, and every resume goes straight into your list with a score."
+                    tone="blue"
                 >
-                    <Feature icon={<FileText size={20} />} title="Interview Intelligence">
-                        Upload transcripts, parse speaker turns, and produce structured interview
-                        analysis with free-first AI fallback.
-                    </Feature>
-                    <Feature icon={<BarChart3 size={20} />} title="Structured Evaluation">
-                        Evaluate every candidate on the same weighted scorecard and compare
-                        finalists side by side.
-                    </Feature>
-                    <Feature icon={<MessageSquare size={20} />} title="Team Review">
-                        Add comments, open reviews, capture decisions, and preserve audit trails.
-                    </Feature>
-                    <Feature icon={<ShieldCheck size={20} />} title="Production Foundation">
-                        Queues, tests, audit logs, rate limits, docs, and deployment-ready services.
-                    </Feature>
+                    <CareersPicture />
+                </Feature>
+                <Feature
+                    title="Compare people on the same skills"
+                    text="See up to four people side by side. Open any score to read the reason behind it."
+                    tone="green"
+                    flip
+                >
+                    <ComparePicture />
+                </Feature>
+                <Feature
+                    title="Interviews and offers without long email threads"
+                    text="Candidates pick a time that suits them, and accept their offer from a link. You get a notice when they answer."
+                    tone="sand"
+                >
+                    <div className="mini-offer">
+                        <strong>Your offer from Northstar</strong>
+                        <span>Senior Backend Engineer, starting 1 February</span>
+                        <div className="row">
+                            <span className="fake-btn fake-btn--on">Accept</span>
+                            <span className="fake-btn">Decline</span>
+                        </div>
+                    </div>
+                </Feature>
+            </div>
+            <section className="promises">
+                <div>
+                    <h2>AI helps. People decide.</h2>
+                    <ul className="trio trio--plain">
+                        {PROMISES.map(([title, text]) => (
+                            <li key={title}>
+                                <h3>{title}</h3>
+                                <p>{text}</p>
+                            </li>
+                        ))}
+                    </ul>
                 </div>
             </section>
-            <footer
-                style={{
-                    padding: '24px min(6vw, 72px)',
-                    borderTop: '1px solid var(--color-border)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                    color: 'var(--color-text-muted)',
-                    fontSize: 13,
-                }}
-            >
-                <span>RecruitAI</span>
-                <div style={{ display: 'flex', gap: 14 }}>
-                    <Link to="/privacy" style={{ color: 'inherit' }}>
-                        Privacy
-                    </Link>
-                    <Link to="/terms" style={{ color: 'inherit' }}>
-                        Terms
-                    </Link>
-                </div>
-            </footer>
-        </main>
+        </PublicShell>
+    );
+}
+
+function Start() {
+    const { user } = useAuth();
+    return (
+        <div className="row row--wrap start">
+            <ButtonLink to={user ? '/today' : '/login?new=1'} variant="sun" size="lg">
+                {user ? 'Open app' : 'Create an account'}
+            </ButtonLink>
+            <ButtonLink to="/contact" size="lg">
+                Ask for a demo
+            </ButtonLink>
+        </div>
     );
 }
 
 function Feature({
-    icon,
     title,
+    text,
+    tone,
+    flip,
     children,
 }: {
-    icon: ReactNode;
     title: string;
+    text: string;
+    tone: 'blue' | 'green' | 'sand';
+    flip?: boolean;
     children: ReactNode;
 }) {
     return (
-        <article
-            className="card"
-            style={{
-                padding: 20,
-                minHeight: 170,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-            }}
-        >
-            <div style={{ color: 'var(--color-primary)' }}>{icon}</div>
-            <h2 style={{ fontSize: 18, margin: 0 }}>{title}</h2>
-            <p
-                style={{
-                    color: 'var(--color-text-muted)',
-                    fontSize: 14,
-                    lineHeight: 1.55,
-                    margin: 0,
-                }}
-            >
-                {children}
-            </p>
-        </article>
+        <section className={`feature ${flip ? 'feature--flip' : ''}`}>
+            <div>
+                <h2>{title}</h2>
+                <p>{text}</p>
+            </div>
+            {/* A drawing of what the text says. */}
+            <div className={`feature__picture feature__picture--${tone}`} aria-hidden>
+                <div>{children}</div>
+            </div>
+        </section>
     );
 }
+
+const SKILLS = [
+    ['Node.js', 89],
+    ['MongoDB', 93],
+    ['System design', 95],
+] as const;
+const TIMES = ['Tue 11:00', 'Tue 3:30', 'Wed 10:00', 'Thu 4:00'];
+
+const HeroPicture = () => (
+    <div className="hero__picture" aria-hidden>
+        <div className="hero__card hero__card--wide">
+            <div className="row">
+                <Avatar name="Nusrat Jahan" />
+                <span className="grow">
+                    <strong className="block">Nusrat Jahan</strong>
+                    <span>Senior Backend Engineer</span>
+                </span>
+                <b className="hero__score">92</b>
+            </div>
+            {SKILLS.map(([skill, score]) => (
+                <div key={skill} className="hero__skill">
+                    <span>{skill}</span>
+                    <span className="hero__bar">
+                        <span style={{ width: `${score}%` }} />
+                    </span>
+                    <b>{score}</b>
+                </div>
+            ))}
+            <p className="hero__signs">
+                Good signs: Node.js in production, leads system design. Ask about: salary.
+            </p>
+        </div>
+        <div className="hero__card">
+            <strong>Choose a time</strong>
+            <div className="hero__times">
+                {TIMES.map((time, index) => (
+                    <span key={time} className={`fake-btn ${index === 1 ? 'fake-btn--on' : ''}`}>
+                        {time}
+                    </span>
+                ))}
+            </div>
+        </div>
+        <div className="hero__card hero__card--done">
+            <span className="hero__tick">
+                <Check size={20} />
+            </span>
+            <strong>Offer accepted</strong>
+            <span>Starts 1 February</span>
+        </div>
+    </div>
+);
+
+const CareersPicture = () => (
+    <div className="mini-careers" style={brandStyle('#2b3a8c')}>
+        <strong>
+            <svg width="28" height="28" viewBox="0 0 48 48">
+                <rect width="48" height="48" rx="10" fill="#ffffff" />
+                <path d="M24 7l4 13 13 4-13 4-4 13-4-13-13-4 13-4z" fill="#2b3a8c" />
+            </svg>
+            Work with us at Northstar
+        </strong>
+        {['Senior Backend Engineer', 'AI/ML Engineer', 'Product Designer'].map((role) => (
+            <div key={role}>
+                <b>{role}</b>
+                <span>See the role</span>
+            </div>
+        ))}
+    </div>
+);
+
+const COMPARED = [
+    ['Node.js', 89, 81, 75],
+    ['TypeScript', 91, 83, 77],
+    ['System design', 95, 87, 81],
+    ['Overall', 92, 84, 78],
+] as const;
+
+const ComparePicture = () => (
+    <table className="mini-compare">
+        <thead>
+            <tr>
+                {['Skill', 'Nusrat', 'Tanvir', 'Ayesha'].map((head) => (
+                    <th key={head}>{head}</th>
+                ))}
+            </tr>
+        </thead>
+        <tbody>
+            {COMPARED.map(([skill, ...scores]) => (
+                <tr key={skill}>
+                    <td>{skill}</td>
+                    {scores.map((score) => (
+                        <td key={score}>{score}</td>
+                    ))}
+                </tr>
+            ))}
+        </tbody>
+    </table>
+);

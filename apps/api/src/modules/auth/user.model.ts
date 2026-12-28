@@ -47,6 +47,8 @@ const UserSchema = new Schema<IUserDocument>(
             type: Boolean,
             default: false,
         },
+        /** Only set for accounts that were asked to confirm, so older accounts are never blocked. */
+        verificationSentAt: { type: Date, default: null },
         failedLoginAttempts: {
             type: Number,
             default: 0,
@@ -60,6 +62,7 @@ const UserSchema = new Schema<IUserDocument>(
             type: String,
             default: null,
             select: false,
+            index: true,
         },
         resetPasswordExpiresAt: {
             type: Date,
@@ -72,15 +75,9 @@ const UserSchema = new Schema<IUserDocument>(
     }
 );
 
-UserSchema.pre<IUserDocument>('save', async function (next) {
-    if (!this.isModified('password') || !this.password) return next();
-    try {
-        const salt = await bcrypt.genSalt(10);
-        this.password = await bcrypt.hash(this.password as string, salt);
-        return next();
-    } catch (error) {
-        return next(error as Error);
-    }
+UserSchema.pre<IUserDocument>('save', async function () {
+    if (!this.isModified('password') || !this.password) return;
+    this.password = await bcrypt.hash(this.password, 10);
 });
 
 UserSchema.methods.comparePassword = async function (candidatePassword: string): Promise<boolean> {

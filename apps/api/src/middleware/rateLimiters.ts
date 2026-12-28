@@ -16,6 +16,29 @@ export const publicFormLimiter = rateLimit({
     },
 });
 
+/** Reading public pages. Many people can share one address, such as an office or a campus. */
+export const publicReadLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: skipInTest,
+    message: {
+        success: false,
+        error: 'Too many requests. Please wait a few minutes and try again.',
+        code: 'RATE_LIMITED',
+    },
+});
+
+/** Counted apart from the pages, so a picture never uses up someone's chance to read them. */
+export const logoLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 600,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: skipInTest,
+});
+
 export const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 60,

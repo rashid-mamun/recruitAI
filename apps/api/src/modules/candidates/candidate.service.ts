@@ -2,9 +2,11 @@ import mongoose from 'mongoose';
 import { Candidate } from './candidate.model';
 import { Message } from './message.model';
 import { Job } from '@/modules/jobs/job.model';
+import { liveJobIds, waitingSince } from './candidate.stats';
+import { withNextInterview } from './candidate.board';
 import { scoringQueue, outreachQueue } from '@/queues';
 import { createTask } from '@/modules/tasks/task.service';
-import { cacheGet, cacheSet, cacheDel, CacheKeys, CacheTTL } from '@/config/redis';
+import { cacheGet, cacheDel, CacheKeys } from '@/config/redis';
 import { smartAiRetry } from '@/utils/smartRetry';
 import { AiFactory } from '@/services/ai/ai.factory';
 import { groqProvider } from '@/services/ai/providers/groq.provider';
@@ -12,13 +14,13 @@ import { env } from '@/config/env';
 import { logger } from '@/config/logger';
 import { ConflictError, NotFoundError, ValidationError } from '@/middleware/errorHandler';
 import { organizationFilter } from '@/utils/tenant';
-import { Interview } from '@/modules/interviews/interview.model';
-import { Evaluation } from '@/modules/evaluations/evaluation.model';
-import { CandidateReport } from '@/modules/reports/candidate-report.model';
-import { Comment } from '@/modules/collaboration/comment.model';
-import { Review } from '@/modules/collaboration/review.model';
-import { FileAsset } from '@/modules/files/file-asset.model';
-import { getStorageProvider } from '@/modules/files/storage.provider';
+import {
+    deleteCandidateRecords,
+    exportCandidateRecords,
+    moveCandidateRecords,
+} from './candidate.records';
+import { BEFORE_CONTACTED, stageAfterReply } from './candidate.stage';
+import { classifyReplyLocally } from './reply-intent';
 import type {
     CandidateQueryDto,
     GlobalCandidateQueryDto,
@@ -42,13 +44,6 @@ export async function listCandidates(
     });
     if (!jobExists) throw new NotFoundError('Job');
 
-    const tenantId = organizationId ?? 'missing';
-    const cacheKey = CacheKeys.candidates(tenantId, jobId, page);
-    if (!status && !stage && sort === '-createdAt') {
-        const cached = await cacheGet<PaginatedResponse<ICandidate>>(cacheKey);
-        if (cached) return cached;
-    }
-
     const filter: Record<string, unknown> = {
         ...organizationFilter(organizationId),
         jobId: new mongoose.Types.ObjectId(jobId),
@@ -69,6 +64,7 @@ export async function listCandidates(
 
     const [candidates, total] = await Promise.all([
         Candidate.find(filter)
+            .select('-resumeText')
             .sort(sortQuery)
             .skip((page - 1) * limit)
             .limit(limit)
@@ -77,13 +73,9 @@ export async function listCandidates(
     ]);
 
     const result: PaginatedResponse<ICandidate> = {
-        data: candidates as unknown as ICandidate[],
+        data: (await withNextInterview(candidates)) as unknown as ICandidate[],
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
-
-    if (!status && !stage && sort === '-createdAt') {
-        await cacheSet(cacheKey, result, CacheTTL.CANDIDATES);
-    }
 
     return result;
 }
@@ -96,10 +88,21 @@ export async function listAllCandidates(
     organizationId?: string
 ): Promise<PaginatedResponse<ICandidate>> {
     const { page, limit, jobId, status, minScore, maxScore, search, sort } = query;
+    const { appliedDays, waitingDays } = query;
 
     const filter: Record<string, unknown> = { ...organizationFilter(organizationId) };
 
-    if (jobId) filter.jobId = new mongoose.Types.ObjectId(jobId);
+    // Candidates of a deleted role stay stored but leave the lists.
+    filter.jobId = jobId
+        ? new mongoose.Types.ObjectId(jobId)
+        : { $in: await liveJobIds(organizationId, waitingDays ? { status: 'active' } : {}) };
+    // Kept apart from the rest, because the search and the stage filter use the same keys.
+    const all: Record<string, unknown>[] = [];
+    if (waitingDays) all.push(waitingSince(waitingDays));
+    if (appliedDays) {
+        all.push({ appliedAt: { $gte: new Date(Date.now() - appliedDays * 24 * 60 * 60 * 1000) } });
+    }
+    if (all.length) filter.$and = all;
     if (status) {
         const statuses = status
             .split(',')
@@ -119,8 +122,9 @@ export async function listAllCandidates(
     }
     if (search) {
         filter.$or = [
-            { name: { $regex: search, $options: 'i' } },
-            { headline: { $regex: search, $options: 'i' } },
+            { name: { $regex: escapeRegex(search), $options: 'i' } },
+            { headline: { $regex: escapeRegex(search), $options: 'i' } },
+            { email: { $regex: escapeRegex(search), $options: 'i' } },
         ];
     }
 
@@ -144,6 +148,7 @@ export async function listAllCandidates(
 
     const [candidates, total] = await Promise.all([
         Candidate.find(filter)
+            .select('-resumeText')
             .sort(sortQuery)
             .skip((page - 1) * limit)
             .limit(limit)
@@ -179,16 +184,11 @@ export async function updateCandidateById(
 ): Promise<ICandidate> {
     const candidate = await Candidate.findOneAndUpdate(
         { _id: id, ...organizationFilter(organizationId) },
-        { $set: dto },
-        { new: true, runValidators: true }
+        { $set: { ...dto, ...(dto.status === 'hired' ? { hiredAt: new Date() } : {}) } },
+        { returnDocument: 'after', runValidators: true }
     ).lean();
 
     if (!candidate) throw new NotFoundError('Candidate');
-
-    // Invalidate candidate list caches
-    await cacheDel(
-        CacheKeys.candidates(organizationId ?? 'missing', (candidate as any).jobId.toString(), 1)
-    );
 
     return candidate as unknown as ICandidate;
 }
@@ -244,6 +244,7 @@ export async function mergeCandidates(
                 experience: primary.experience || duplicate.experience,
                 currentCompany: primary.currentCompany || duplicate.currentCompany,
                 currentTitle: primary.currentTitle || duplicate.currentTitle,
+                appliedAt: primary.appliedAt || duplicate.appliedAt,
                 resumeFileId: primary.resumeFileId || duplicate.resumeFileId,
                 notes: [primary.notes, duplicate.notes].filter(Boolean).join('\n\n'),
                 tags: [...new Set([...(primary.tags ?? []), ...(duplicate.tags ?? [])])],
@@ -257,47 +258,10 @@ export async function mergeCandidates(
                 lastActivityAt: new Date(),
             },
         },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).lean();
 
-    const primaryEvaluationExists = await Evaluation.exists({
-        candidateId: primaryCandidateId,
-        organizationId,
-    });
-    const evaluationMove = primaryEvaluationExists
-        ? Evaluation.deleteMany({ candidateId: duplicateCandidateId, organizationId })
-        : Evaluation.updateMany(
-              { candidateId: duplicateCandidateId, organizationId },
-              { candidateId: primaryCandidateId }
-          );
-
-    await Promise.all([
-        Interview.updateMany(
-            { candidateId: duplicateCandidateId, organizationId },
-            { candidateId: primaryCandidateId }
-        ),
-        evaluationMove,
-        CandidateReport.updateMany(
-            { candidateId: duplicateCandidateId, organizationId },
-            { candidateId: primaryCandidateId }
-        ),
-        Message.updateMany(
-            { candidateId: duplicateCandidateId },
-            { candidateId: primaryCandidateId }
-        ),
-        FileAsset.updateMany(
-            { ownerType: 'candidate', ownerId: duplicateCandidateId, organizationId },
-            { ownerId: primaryCandidateId }
-        ),
-        Comment.updateMany(
-            { resourceType: 'candidate', resourceId: duplicateCandidateId, organizationId },
-            { resourceId: primaryCandidateId }
-        ),
-        Review.updateMany(
-            { resourceType: 'candidate', resourceId: duplicateCandidateId, organizationId },
-            { resourceId: primaryCandidateId }
-        ),
-    ]);
+    await moveCandidateRecords(duplicateCandidateId, primaryCandidateId, organizationId);
     await Candidate.deleteOne({ _id: duplicateCandidateId, organizationId });
     return merged as unknown as ICandidate;
 }
@@ -305,34 +269,10 @@ export async function mergeCandidates(
 export async function exportCandidateData(candidateId: string, organizationId: string) {
     const candidate = await Candidate.findOne({ _id: candidateId, organizationId }).lean();
     if (!candidate) throw new NotFoundError('Candidate');
-    const [messages, interviews, evaluations, reports, files, comments, reviews] =
-        await Promise.all([
-            Message.find({ candidateId }).lean(),
-            Interview.find({ candidateId, organizationId }).lean(),
-            Evaluation.find({ candidateId, organizationId }).lean(),
-            CandidateReport.find({ candidateId, organizationId }).lean(),
-            FileAsset.find({ ownerType: 'candidate', ownerId: candidateId, organizationId }).lean(),
-            Comment.find({
-                resourceType: 'candidate',
-                resourceId: candidateId,
-                organizationId,
-            }).lean(),
-            Review.find({
-                resourceType: 'candidate',
-                resourceId: candidateId,
-                organizationId,
-            }).lean(),
-        ]);
     return {
         exportedAt: new Date(),
         candidate,
-        messages,
-        interviews,
-        evaluations,
-        reports,
-        files,
-        comments,
-        reviews,
+        ...(await exportCandidateRecords(candidateId, organizationId)),
     };
 }
 
@@ -342,33 +282,8 @@ export async function deleteCandidateData(
 ): Promise<void> {
     const candidate = await Candidate.findOne({ _id: candidateId, organizationId }).lean();
     if (!candidate) throw new NotFoundError('Candidate');
-    const fileAssets = await FileAsset.find({
-        ownerType: 'candidate',
-        ownerId: candidateId,
-        organizationId,
-    }).lean();
-    await Promise.all(
-        fileAssets.map(asset =>
-            getStorageProvider(asset.storageProvider)
-                .delete(asset.storageKey)
-                .catch(error => {
-                    logger.warn('Unable to delete candidate storage object', {
-                        candidateId,
-                        storageKey: asset.storageKey,
-                        error: error instanceof Error ? error.message : String(error),
-                    });
-                })
-        )
-    );
-    await Promise.all([
-        Message.deleteMany({ candidateId }),
-        Interview.deleteMany({ candidateId, organizationId }),
-        Evaluation.deleteMany({ candidateId, organizationId }),
-        CandidateReport.deleteMany({ candidateId, organizationId }),
-        FileAsset.deleteMany({ ownerType: 'candidate', ownerId: candidateId, organizationId }),
-        Comment.deleteMany({ resourceType: 'candidate', resourceId: candidateId, organizationId }),
-        Review.deleteMany({ resourceType: 'candidate', resourceId: candidateId, organizationId }),
-    ]);
+    await deleteCandidateRecords(candidateId, organizationId);
+    await cacheDel(CacheKeys.score(candidateId, candidate.jobId.toString()));
     await Candidate.deleteOne({ _id: candidateId, organizationId });
 }
 
@@ -420,15 +335,12 @@ export async function scoreCandidate(
         { jobId: task._id.toString() }
     );
 
-    await cacheDel(
-        CacheKeys.candidates(organizationId ?? 'missing', (candidate as any).jobId.toString(), 1)
-    );
-
     return { taskId: task._id.toString(), status: 'queued' };
 }
 
 /**
- * Queue candidate for outreach
+ * Queue an outreach draft. Nothing is sent: the recruiter sends the draft and
+ * then records it with markMessageSent.
  */
 export async function sendOutreach(
     candidateId: string,
@@ -454,20 +366,14 @@ export async function sendOutreach(
     if (job.status !== 'active') {
         throw new ConflictError('Resume this role before sending candidate outreach.');
     }
-    if (!['new', 'sourced', 'scored'].includes((candidate as any).status)) {
-        throw new ConflictError('Outreach has already started for this candidate.');
+    if ((candidate as any).consentStatus === 'withdrawn') {
+        throw new ConflictError('This candidate withdrew consent and cannot be contacted.');
+    }
+    if (!BEFORE_CONTACTED.includes((candidate as any).status)) {
+        throw new ConflictError('This candidate has already been contacted.');
     }
 
     const task = await createTask({ type: 'outreach', organizationId, jobId, candidateId });
-
-    if (
-        (candidate as any).status === 'new' ||
-        (candidate as any).status === 'scored' ||
-        (candidate as any).status === 'sourced'
-    ) {
-        await Candidate.findByIdAndUpdate(candidateId, { $set: { status: 'contacted' } });
-        await cacheDel(CacheKeys.candidates(organizationId ?? 'missing', jobId, 1));
-    }
 
     await outreachQueue.add(
         'send-outreach',
@@ -490,7 +396,6 @@ export async function classifyResponse(
     confidence: number;
     reason: string;
     candidateStatus: string;
-    schedulingLink: string | null;
 }> {
     const candidate = await Candidate.findOne({
         _id: candidateId,
@@ -505,7 +410,6 @@ export async function classifyResponse(
             confidence: 0,
             reason: 'Empty message',
             candidateStatus: (candidate as any).status,
-            schedulingLink: null,
         };
     }
 
@@ -550,24 +454,15 @@ export async function classifyResponse(
 
     if (!intentResult) {
         logger.info('classifyResponse: using keyword-based fallback', { candidateId });
-        intentResult = classifyResponseLocally(messageToClassify);
+        intentResult = classifyReplyLocally(messageToClassify);
     }
 
-    let schedulingLink: string | null = null;
-    let newStatus = (candidate as any).status;
-
-    if (intentResult.intent === 'interested') {
-        newStatus = 'interested';
-        schedulingLink = `https://cal.recruitai.app/schedule/${candidateId}`;
-    } else if (intentResult.intent === 'not_interested') {
-        newStatus = 'not_interested';
-    }
+    const newStatus = stageAfterReply((candidate as any).status, intentResult.intent);
 
     await Candidate.findByIdAndUpdate(candidateId, {
         $set: {
             status: newStatus,
             respondedAt: new Date(),
-            ...(newStatus === 'hired' ? { hiredAt: new Date() } : {}),
         },
     });
 
@@ -593,7 +488,6 @@ export async function classifyResponse(
                 status: 'replied',
                 intent: intentResult.intent,
                 intentConfidence: intentResult.confidence,
-                ...(schedulingLink ? { schedulingLink } : {}),
                 repliedAt: new Date(),
             },
         });
@@ -604,8 +498,37 @@ export async function classifyResponse(
         confidence: intentResult.confidence,
         reason: intentResult.reason,
         candidateStatus: newStatus,
-        schedulingLink,
     };
+}
+
+/**
+ * Record that the recruiter sent an outreach draft themselves
+ */
+export async function markMessageSent(
+    candidateId: string,
+    messageId: string,
+    organizationId?: string
+) {
+    const candidate = await Candidate.findOne({
+        _id: candidateId,
+        ...organizationFilter(organizationId),
+    }).lean();
+    if (!candidate) throw new NotFoundError('Candidate');
+
+    const now = new Date();
+    const message = await Message.findOneAndUpdate(
+        { _id: messageId, candidateId, role: 'ai', status: 'pending' },
+        { $set: { status: 'sent', sentAt: now } },
+        { returnDocument: 'after' }
+    ).lean();
+    if (!message) throw new NotFoundError('Outreach draft');
+
+    await Candidate.updateOne({ _id: candidateId }, { $set: { contactedAt: now } });
+    await Candidate.updateOne(
+        { _id: candidateId, status: { $in: BEFORE_CONTACTED } },
+        { $set: { status: 'contacted' } }
+    );
+    return message;
 }
 
 /**
@@ -618,45 +541,4 @@ export async function getCandidateMessages(candidateId: string, organizationId?:
     }).lean();
     if (!candidate) throw new NotFoundError('Candidate');
     return Message.find({ candidateId }).sort({ createdAt: 1 }).lean();
-}
-
-function classifyResponseLocally(message: string): {
-    intent: 'interested' | 'not_interested' | 'maybe';
-    confidence: number;
-    reason: string;
-} {
-    const normalized = message.toLowerCase();
-
-    if (
-        normalized.includes('yes') ||
-        normalized.includes('interested') ||
-        normalized.includes('sure') ||
-        normalized.includes('great') ||
-        normalized.includes('love')
-    ) {
-        return {
-            intent: 'interested',
-            confidence: 0.82,
-            reason: 'Keyword-based fallback classified the reply as interested.',
-        };
-    }
-
-    if (
-        normalized.includes('no') ||
-        normalized.includes('not interested') ||
-        normalized.includes('pass') ||
-        normalized.includes('not looking')
-    ) {
-        return {
-            intent: 'not_interested',
-            confidence: 0.8,
-            reason: 'Keyword-based fallback classified the reply as not interested.',
-        };
-    }
-
-    return {
-        intent: 'maybe',
-        confidence: 0.5,
-        reason: 'Keyword-based fallback could not determine a strong intent.',
-    };
 }

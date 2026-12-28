@@ -3,6 +3,8 @@ export interface User {
     name: string;
     email: string;
     role?: string;
+    /** Still has to open the link we emailed. */
+    needsVerification?: boolean;
     workspaceRole?: 'owner' | 'admin' | 'recruiter' | 'interviewer' | 'viewer';
     defaultOrganizationId?: string | null;
     organization?: {
@@ -11,7 +13,25 @@ export interface User {
         slug: string;
         plan: 'free' | 'pro' | 'enterprise';
         status: 'active' | 'suspended';
+        /** Where the logo is, if there is one. */
+        logo?: string | null;
+        settings?: { careers?: Partial<CareersSettings> };
     } | null;
+}
+
+/** What the public careers page of a workspace shows and does. */
+export interface CareersSettings {
+    headline: string;
+    about: string;
+    colour: string;
+    showSteps: boolean;
+    confirmApplications: boolean;
+}
+
+/** How a company looks on the pages candidates open. */
+export interface Brand {
+    colour: string;
+    logo: string | null;
 }
 
 export interface Organization {
@@ -31,21 +51,24 @@ export interface Membership {
     role: 'owner' | 'admin' | 'recruiter' | 'interviewer' | 'viewer';
     status: 'active' | 'invited' | 'disabled';
     invitedEmail?: string | null;
-    inviteToken?: string;
     user?: { id: string; name: string; email: string } | null;
     createdAt: string;
     updatedAt: string;
 }
 
-export interface AuthContextType {
-    user: User | null;
-    login: (email: string, password: string) => Promise<void>;
-    register: (name: string, email: string, password: string) => Promise<void>;
-    loginWithGoogle: (credential: string) => Promise<void>;
-    logout: () => void;
-    switchWorkspace: (organizationId: string) => Promise<void>;
-    isAuthenticated: boolean;
-    isLoading: boolean;
+export interface InvitePreview {
+    workspaceName: string;
+    role: Membership['role'];
+    email: string;
+    hasAccount: boolean;
+}
+
+/** What is connected on the server. */
+export interface Integrations {
+    email: boolean;
+    ai: boolean;
+    candidateSearch: 'sample' | 'live' | 'off';
+    payments: boolean;
 }
 
 // ─── Enums──
@@ -80,14 +103,19 @@ export interface Job {
     location: string;
     type: JobType;
     status: JobStatus;
+    /** On the careers page, as long as the role is active. */
+    isPublic?: boolean;
     sourcingQueries: string[];
     candidateCount?: number;
     stats?: {
         new?: number;
         scored?: number;
         contacted?: number;
+        replied?: number;
         interested?: number;
+        scheduling?: number;
         hired?: number;
+        steps?: RoleSteps;
         topScore?: number | null;
         avgScore?: number | null;
     };
@@ -126,11 +154,11 @@ export interface Candidate {
     _id: string;
     jobId: string;
     name: string;
-    email?: string;
+    email?: string | null;
     phone?: string;
     currentCompany?: string;
     currentTitle?: string;
-    linkedinUrl: string;
+    linkedinUrl?: string;
     headline: string;
     summary: string;
     skills: string[];
@@ -139,6 +167,12 @@ export interface Candidate {
     source: string;
     status: CandidateStatus;
     score?: CandidateScore;
+    /** When they came into their current stage. */
+    stageSince?: string;
+    /** Only in lists. No time means the candidate has not chosen one. */
+    nextInterview?: { _id: string; scheduledAt: string | null } | null;
+    /** Set when they applied on the careers page. */
+    appliedAt?: string | null;
     scoredAt?: string;
     contactedAt?: string;
     respondedAt?: string;
@@ -211,6 +245,19 @@ export interface Interview {
     durationMinutes?: number | null;
     interviewerNames: string[];
     interviewerIds?: string[];
+    location?: string;
+    timezone?: string;
+    /** Times the candidate can choose from. */
+    proposedTimes?: string[];
+    bookingSentAt?: string | null;
+    /** What the candidate wrote when no time suited them. */
+    bookingNote?: string;
+    /** The time or place changed after the candidate was invited. */
+    inviteOutdated?: boolean;
+    candidateName?: string | null;
+    candidateHasEmail?: boolean;
+    jobTitle?: string | null;
+    interviewers?: Array<{ id: string; name: string }>;
     transcriptFileId?: string | null;
     audioFileId?: string | null;
     notes: string;
@@ -302,7 +349,8 @@ export interface CandidateComparison {
     scorecard: JobScorecard;
     candidates: Array<{
         candidate: Candidate;
-        evaluation: Evaluation;
+        /** Null until someone evaluates the candidate. */
+        evaluation: Evaluation | null;
     }>;
 }
 
@@ -396,18 +444,54 @@ export interface Message {
     source?: 'ai' | 'fallback';
     intent?: IntentType;
     intentConfidence?: number;
-    schedulingLink?: string;
     sentAt?: string;
     repliedAt?: string;
     createdAt: string;
 }
 
-// ─── Notification ────
-export type NotificationType = 'scored' | 'sourced' | 'responded' | 'outreach_sent' | 'hired';
-
-export interface AppNotification {
+export interface TimelineEvent {
     id: string;
-    type: NotificationType;
+    kind:
+        | 'added'
+        | 'applied'
+        | 'match'
+        | 'message'
+        | 'reply'
+        | 'email'
+        | 'automatic_email'
+        | 'email_failed'
+        | 'stage'
+        | 'note'
+        | 'interview_planned'
+        | 'interview_held'
+        | 'interview_cancelled'
+        | 'scorecard'
+        | 'scorecard_checked'
+        | 'offer_sent'
+        | 'offer_accepted'
+        | 'offer_declined'
+        | 'offer_withdrawn';
+    at: string;
+    text?: string;
+    by?: string;
+    stage?: CandidateStatus;
+    score?: number;
+    byAi?: boolean;
+    when?: string | null;
+}
+
+export interface CandidateTimeline {
+    /** Newest first. */
+    events: TimelineEvent[];
+    stages: Partial<Record<CandidateStatus, string>>;
+    /** The stage a closed person was in before. */
+    closedFrom: CandidateStatus | null;
+}
+
+// ─── Notification ────
+export interface AppNotification {
+    _id: string;
+    type: string;
     message: string;
     link?: string;
     read: boolean;
@@ -420,14 +504,6 @@ export interface ApiSuccess<T> {
     data: T;
 }
 
-export interface ApiError {
-    success: false;
-    error: string;
-    code?: string;
-}
-
-export type ApiResponse<T> = ApiSuccess<T> | ApiError;
-
 export interface PaginatedResponse<T> {
     data: T[];
     pagination: {
@@ -436,15 +512,6 @@ export interface PaginatedResponse<T> {
         total: number;
         totalPages: number;
     };
-}
-
-export interface QueueStats {
-    name: string;
-    waiting: number;
-    active: number;
-    completed: number;
-    failed: number;
-    delayed: number;
 }
 
 export interface HiringAnalytics {
@@ -463,6 +530,90 @@ export interface HiringAnalytics {
         hireRate: number;
     }[];
     decisionCounts: Record<string, number>;
+}
+
+/** People waiting in one stage now, and how long others spent there. */
+export interface StageReportRow {
+    status: CandidateStatus;
+    people: number;
+    averageDays: number | null;
+    longest: { candidateId: string; name: string; days: number } | null;
+    movedOn: number;
+    averageDaysToMove: number | null;
+}
+
+export interface Offer {
+    _id: string;
+    candidateId: string;
+    jobId: string;
+    title: string;
+    salary: string;
+    startDate?: string | null;
+    expiresAt?: string | null;
+    letter: string;
+    status: 'draft' | 'open' | 'accepted' | 'declined' | 'withdrawn';
+    /** Open, but the last day to answer has passed. */
+    expired: boolean;
+    emailed: boolean;
+    sentAt?: string | null;
+    respondedAt?: string | null;
+    respondedName: string;
+    note: string;
+    /** The candidate's private link. A draft has none. */
+    url: string | null;
+    createdAt: string;
+}
+
+// ─── Pages for candidates ───────────
+export interface OpenRoleSummary {
+    _id: string;
+    title: string;
+    location: string;
+    type: JobType;
+    publishedAt: string;
+}
+
+export interface CareersInfo {
+    name: string;
+    headline: string;
+    about: string;
+    showSteps: boolean;
+    brand: Brand;
+    roles: OpenRoleSummary[];
+}
+
+export interface OpenRole extends OpenRoleSummary {
+    company: string;
+    brand: Brand;
+    about: string;
+    description: string;
+    requirements: string[];
+}
+
+export interface Booking {
+    state: 'open' | 'planned' | 'closed';
+    company: string;
+    brand: Brand | null;
+    role: string;
+    candidateName: string;
+    durationMinutes: number;
+    location: string;
+    scheduledAt: string | null;
+    times: string[];
+    noteSent: boolean;
+}
+
+export interface OfferView {
+    state: 'open' | 'accepted' | 'declined' | 'withdrawn' | 'expired';
+    company: string;
+    brand: Brand | null;
+    title: string;
+    salary?: string;
+    startDate?: string | null;
+    expiresAt?: string | null;
+    letter?: string;
+    respondedAt?: string | null;
+    respondedName?: string;
 }
 
 export interface HiringDecision {
@@ -495,9 +646,71 @@ export interface EmailDelivery {
     subject: string;
     body: string;
     status: 'preview' | 'sent' | 'delivered' | 'failed' | 'replied';
-    provider: 'smtp' | 'preview';
+    provider: 'smtp' | 'brevo' | 'preview';
+    /** A person's id, or `automatic`. */
+    sentBy: string;
     sentAt?: string | null;
     deliveredAt?: string | null;
     repliedAt?: string | null;
     createdAt: string;
+}
+
+/** Another interview at the same time for the same candidate or interviewer. */
+export interface Clash {
+    _id: string;
+    title: string;
+    candidateName: string | null;
+    scheduledAt: string;
+    interviewers: string[];
+}
+
+type TodayPerson = Pick<
+    Candidate,
+    '_id' | 'name' | 'jobId' | 'status' | 'currentTitle' | 'lastActivityAt' | 'createdAt'
+> & { jobTitle: string | null; score?: { value: number } };
+
+export interface TodayGroup<T = TodayPerson> {
+    items: T[];
+    total: number;
+}
+
+/** How far the people still in the running are. Each is in one of these. */
+export type RoleSteps = Record<'new' | 'talking' | 'interview' | 'hired', number>;
+
+export interface TodayRole {
+    _id: string;
+    title: string;
+    people: number;
+    steps: RoleSteps;
+    waitingLong: number;
+}
+
+export interface TodayData {
+    interviews: Interview[];
+    toReview: Array<Interview & { candidateScore?: number | null }>;
+    toReviewTotal: number;
+    reviews: Review[];
+    /** Interviewers do not get the rest. */
+    toSend?: TodayGroup;
+    /** People waiting for an answer, longest first. */
+    replied?: TodayGroup<TodayPerson & { reply: string | null; repliedAt: string }>;
+    toContact?: TodayGroup;
+    waiting?: TodayGroup;
+    newApplications?: number;
+    waitingLong?: number;
+    roles?: { items: TodayRole[]; total: number };
+    setup?: { roles: number; candidates: number };
+}
+
+export interface ImportResult {
+    rows: Array<{
+        line: number;
+        name: string;
+        email: string;
+        status: 'ready' | 'duplicate' | 'invalid';
+        problem?: string;
+    }>;
+    ready: number;
+    added: number;
+    ignoredColumns: string[];
 }

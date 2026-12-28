@@ -2,14 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="AI-powered recruiting automation dashboard — manage jobs, source candidates, and automate outreach." />
-    <meta name="theme-color" content="#0a0a0f" />
-    <title>RecruitAI — Recruiting Automation Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="RecruitAI keeps roles, candidates and interviews in one place, and shows the proof behind every score." />
+    <meta name="theme-color" content="#0c3b2d" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e2a21" media="(prefers-color-scheme: dark)" />
+    <meta property="og:title" content="RecruitAI: hire on evidence" />
+    <meta property="og:description" content="Roles, candidates and interviews in one place, with the proof behind every score." />
+    <title>RecruitAI</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      // Before the first paint, so a dark page never flashes white. Same rule as src/app/theme.ts.
+      (function () {
+        var saved = localStorage.getItem('recruitai-theme');
+        var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

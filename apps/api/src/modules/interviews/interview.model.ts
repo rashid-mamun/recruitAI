@@ -87,8 +87,18 @@ const InterviewSchema = new Schema<IInterviewDocument>(
             ref: 'InterviewAnalysis',
             default: null,
         },
+        location: { type: String, default: '', trim: true, maxlength: 500 },
+        timezone: { type: String, default: 'UTC' },
+        /** Times the candidate can choose from. */
+        proposedTimes: { type: [Date], default: [] },
+        bookingBy: { type: String, default: null },
+        bookingSentAt: { type: Date, default: null },
+        /** What the candidate wrote when none of the times suited them. */
+        bookingNote: { type: String, default: '', maxlength: 1000 },
         calendarEventUrl: { type: String, default: null },
         inviteSentAt: { type: Date, default: null },
+        inviteOutdated: { type: Boolean, default: false },
+        inviteSequence: { type: Number, default: 0 },
     },
     {
         timestamps: true,
@@ -100,5 +110,6 @@ const InterviewSchema = new Schema<IInterviewDocument>(
 InterviewSchema.index({ jobId: 1, candidateId: 1, createdAt: -1 });
 InterviewSchema.index({ organizationId: 1, jobId: 1, candidateId: 1, createdAt: -1 });
 InterviewSchema.index({ status: 1, updatedAt: -1 });
+InterviewSchema.index({ organizationId: 1, status: 1, scheduledAt: 1 });
 
 export const Interview = mongoose.model<IInterviewDocument>('Interview', InterviewSchema);

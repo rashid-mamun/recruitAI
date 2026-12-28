@@ -24,10 +24,21 @@ export async function connectDB(): Promise<void> {
             serverSelectionTimeoutMS: 5000,
             maxPoolSize: 10,
         });
+        await dropReplacedIndexes();
     } catch (error) {
         logger.error('❌  Failed to connect to MongoDB', { error });
         process.exit(1);
     }
+}
+
+/** Mongoose adds indexes but never removes one, so an index we replaced is dropped here. */
+async function dropReplacedIndexes(): Promise<void> {
+    await mongoose.connection
+        .collection('candidates')
+        .dropIndex('organizationId_1_jobId_1_linkedinUrl_1')
+        .then(() => logger.info('Dropped the old candidate profile index'))
+        // Already gone, or a new database.
+        .catch(() => undefined);
 }
 
 export async function disconnectDB(): Promise<void> {

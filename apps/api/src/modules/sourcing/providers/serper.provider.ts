@@ -1,6 +1,7 @@
 import axios from 'axios';
 import pRetry from 'p-retry';
 import type { SourcingProvider, RawCandidate } from './provider.interface';
+import { extractExperience, extractLocation, extractSkills } from './profile-text';
 import { env } from '@/config/env';
 import { logger } from '@/config/logger';
 
@@ -14,41 +15,6 @@ interface SerperSearchResult {
 }
 
 const apiUrl = 'https://google.serper.dev/search';
-
-const extractSkills = (text: string): string[] => {
-    const techKeywords = [
-        'JavaScript',
-        'TypeScript',
-        'Node.js',
-        'React',
-        'MongoDB',
-        'Express',
-        'Python',
-        'AWS',
-        'Docker',
-        'Redis',
-        'GraphQL',
-        'PostgreSQL',
-        'MySQL',
-        'Kubernetes',
-        'Go',
-        'Java',
-        'Next.js',
-        'Vue',
-        'Angular',
-    ];
-    return techKeywords.filter(kw => text.toLowerCase().includes(kw.toLowerCase()));
-};
-
-const extractExperience = (text: string): string => {
-    const match = text.match(/(\d+)\+?\s*years?/i);
-    return match ? `${match[1]} years` : '';
-};
-
-const extractLocation = (text: string): string => {
-    const match = text.match(/(?:in|at|from)\s+([A-Za-z\s,]+?)(?:\.|,|\s{2}|$)/i);
-    return match ? match[1].trim() : '';
-};
 
 const parseResults = (organic: SerperSearchResult['organic'], limit: number): RawCandidate[] => {
     const candidates: RawCandidate[] = [];

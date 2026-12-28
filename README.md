@@ -6,11 +6,13 @@ RecruitAI is a full-stack recruiting operations platform for sourcing candidates
 
 - Email/password authentication, Google Sign-In, refresh-token rotation, logout, password reset, and account lockout
 - Multi-tenant workspaces with member roles, invitations, plans, and audit logs
+- Public careers page for each workspace, with an application form
 - Job management, structured scorecards, and background candidate sourcing
 - Candidate search, filtering, pipeline transitions, AI scoring, comparison, decisions, overrides, reviews, tags, and notes
 - Outreach, candidate replies, email templates, collaboration comments, and activity history
 - Interview scheduling, invitations, transcripts, audio upload, AI analysis, evidence, and recommendations
-- Hiring analytics, reports, PDF/CSV/chat exports, and privacy export/deletion
+- Interview times the candidate chooses from, and offers the candidate accepts or declines online
+- Hiring analytics, waiting times per stage, reports, PDF/CSV/chat exports, and privacy export/deletion
 - BullMQ background jobs with Server-Sent Events for live task updates
 - Local, S3-compatible, or Cloudinary file storage
 - Groq, Gemini, OpenAI, and a no-key local AI fallback
@@ -34,17 +36,17 @@ The seed is intended for local testing or a dedicated demo environment. Do not s
 
 ## Technology
 
-| Area           | Technology                                                                                   |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| Frontend       | React 18, Vite, TypeScript, React Router, TanStack Query, Zustand, React Hook Form, Recharts |
-| Backend        | Node.js, Express, TypeScript, Mongoose, Zod                                                  |
-| Database       | MongoDB                                                                                      |
-| Queues         | BullMQ and Redis through `ioredis`                                                           |
-| AI             | Groq, Google Gemini, OpenAI, local rule-based fallback                                       |
-| Storage        | Local filesystem, Cloudinary, or S3-compatible object storage                                |
-| Authentication | JWT access/refresh sessions, bcrypt, Google Identity Services                                |
-| Email          | Nodemailer SMTP or zero-configuration preview delivery                                       |
-| Tooling        | pnpm workspaces, Turborepo, Jest, Docker Compose                                             |
+| Area           | Technology                                                                    |
+| -------------- | ----------------------------------------------------------------------------- |
+| Frontend       | React 18, Vite, TypeScript, React Router, TanStack Query, Radix UI, plain CSS |
+| Backend        | Node.js, Express, TypeScript, Mongoose, Zod                                   |
+| Database       | MongoDB                                                                       |
+| Queues         | BullMQ and Redis through `ioredis`                                            |
+| AI             | Groq, Google Gemini, OpenAI, local rule-based fallback                        |
+| Storage        | Local filesystem, Cloudinary, or S3-compatible object storage                 |
+| Authentication | JWT access/refresh sessions, bcrypt, Google Identity Services                 |
+| Email          | Brevo API, Nodemailer SMTP, or zero-configuration preview delivery            |
+| Tooling        | pnpm workspaces, Turborepo, Jest, Docker Compose                              |
 
 ## Repository layout
 
@@ -60,7 +62,7 @@ recruitAI/
 
 ## Prerequisites
 
-- Node.js 20 or newer
+- Node.js 20.19 or newer
 - pnpm 9 or newer
 - Docker and Docker Compose, recommended for MongoDB and Redis
 
@@ -139,7 +141,7 @@ VITE_API_URL=http://localhost:5000
 
 STORAGE_PROVIDER=local
 LOCAL_STORAGE_DIR=/tmp/recruitai-storage
-SOURCING_PROVIDER=mock
+SOURCING_PROVIDER=
 EMAIL_DELIVERY_MODE=preview
 ```
 
@@ -177,7 +179,7 @@ The local fallback keeps workflows testable without paid access, but it is less 
 
 ```env
 # mock | duckduckgo | serper | puppeteer
-SOURCING_PROVIDER=mock
+SOURCING_PROVIDER=
 SERPER_API_KEY=
 ```
 
@@ -221,7 +223,18 @@ Preview delivery needs no external service and will not fail deployment because 
 EMAIL_DELIVERY_MODE=preview
 ```
 
-Preview mode records delivery previews but does not send to real inboxes. For real delivery:
+Preview mode records delivery previews but does not send to real inboxes. Password reset needs real delivery, so in production it stays unavailable until email is set up. In development the reset link is printed in the API log.
+
+For real delivery on a free plan, use the [Brevo](https://www.brevo.com) API. It works on hosts that block mail ports, such as a free Render service:
+
+```env
+EMAIL_DELIVERY_MODE=brevo
+BREVO_API_KEY=your-api-key
+EMAIL_FROM=hiring@example.com
+ALERT_EMAIL_TO=alerts@example.com
+```
+
+Or use any SMTP server:
 
 ```env
 EMAIL_DELIVERY_MODE=smtp
@@ -229,6 +242,8 @@ SMTP_HOST=smtp.example.com
 SMTP_PORT=587
 SMTP_USER=your-user
 SMTP_PASS=your-password
+EMAIL_FROM=hiring@example.com
+EMAIL_WEBHOOK_SECRET=a-random-value-of-24-characters-or-more
 ALERT_EMAIL_TO=alerts@example.com
 ```
 
@@ -236,16 +251,17 @@ S3 storage, Stripe billing, HTTP malware scanning, monitoring webhooks, metrics 
 
 ## Core workflow
 
-1. Register or sign in and enter a workspace.
-2. Create a job and configure requirements and a scorecard.
-3. Add candidates or launch a sourcing task.
-4. Score candidates, review evidence, and move them through valid pipeline stages.
-5. Send outreach and record responses.
-6. Create interviews, send invitations, save transcripts/audio, and run analysis.
-7. Compare candidates, document human overrides, and save decisions.
-8. Review analytics, export reports, and use audit/privacy tools.
+1. Create an account, name the workspace and invite the team from **Settings**.
+2. Create a role with its requirements and scorecard.
+3. Publish the role and share its link, or add candidates from a resume, a CSV file or a candidate search. They are scored against the role.
+4. Draft a message with AI, check it and email it. Log the reply, and the stage follows.
+5. Plan interviews, or let the candidate choose from your times. Candidates and interviewers get an email with a calendar file.
+6. Save the transcript, analyse it, and follow each quote back to the line it came from.
+7. Compare up to four candidates by skill, change any score with a reason, and save a decision.
+8. Send an offer. The candidate reads it on a private page and accepts or declines.
+9. Follow the numbers in **Reports**, share a PDF, and use the activity log and privacy tools.
 
-Pipeline transitions are validated by the backend. Dashboard stage labels act as filters; they do not arbitrarily rewrite candidate state.
+**Today** lists what is waiting: replies, interviews and strong matches nobody has contacted. Owners, admins and recruiters can change things. Interviewers only see interviews assigned to them, and viewers can only read.
 
 ## Commands
 
@@ -297,24 +313,9 @@ curl https://your-api.example.com/health/ready
 
 Then test registration/login, Google Sign-In, a background task, file upload/download, logout, and frontend refresh on a nested route.
 
-## Free deployment
+## Deployment
 
-Recommended topology:
-
-- Render Static Site for `apps/web`
-- Render Docker Web Service for `apps/api`
-- MongoDB Atlas free cluster
-- Cloudinary free account for persistent files
-- Bundled ephemeral Redis and embedded workers for a single demo instance
-- Preview email until SMTP is configured
-
-Deployment essentials:
-
-- Set `VITE_API_URL` before building the frontend.
-- Set `FRONTEND_URL` and `FRONTEND_URLS` to the final HTTPS frontend origin.
-- Use Cloudinary or S3 instead of an ephemeral container filesystem.
-- Configure SPA rewrites so `/jobs/:id` and `/candidates/:id` return `index.html`.
-- Free services may sleep, restart, or lose bundled Redis queues; use managed infrastructure for durable workloads.
+See [docs/DEPLOY.md](docs/DEPLOY.md) for every setting, the steps for Render, Vercel and Docker, and a checklist for after the deploy.
 
 ## Security and privacy
 
@@ -333,6 +334,8 @@ These controls do not automatically provide legal compliance. Review employment,
 - Bundled Redis is ephemeral and intended for one free demo instance.
 - Local AI fallback is for testing, not equivalent to a hosted LLM.
 - Live sourcing quality and availability depend on the provider.
+- Plan limits only apply with Stripe. Change the numbers in `apps/api/src/modules/organizations/plan-limits.ts`.
+- Accepting an offer records a typed name. It is not a certified electronic signature.
 - Manual billing simulates plan changes; Stripe is required for real checkout.
 
 These fallbacks let the full product be demonstrated without paid infrastructure while production integrations remain configurable through environment variables.

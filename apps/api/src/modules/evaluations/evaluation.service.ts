@@ -81,7 +81,7 @@ export async function upsertScorecard(
                 passingScore: dto.passingScore,
             },
         },
-        { new: true, upsert: true, runValidators: true }
+        { returnDocument: 'after', upsert: true, runValidators: true }
     ).lean();
 
     return scorecard as unknown as IJobScorecard;
@@ -110,14 +110,22 @@ export async function evaluateCandidate(
         .sort({ createdAt: -1 })
         .lean();
 
-    const competencyScores = scorecard.competencies.map(competency =>
-        scoreCompetency(competency, candidate, latestAnalysis)
+    // Recalculating refreshes the AI scores but keeps what reviewers decided.
+    const previous = await Evaluation.findOne({ jobId, candidateId, organizationId }).lean();
+    const overrides = new Map(
+        (previous?.competencyScores ?? [])
+            .filter(item => item.humanOverrideScore != null)
+            .map(item => [item.competencyId, item])
     );
-
-    const totalWeight = competencyScores.reduce((sum, item) => sum + item.weight, 0) || 1;
-    const overallScore = Math.round(
-        competencyScores.reduce((sum, item) => sum + item.score * item.weight, 0) / totalWeight
-    );
+    const competencyScores = scorecard.competencies.map(competency => {
+        const override = overrides.get(competency.id);
+        return {
+            ...scoreCompetency(competency, candidate, latestAnalysis),
+            humanOverrideScore: override?.humanOverrideScore ?? null,
+            humanOverrideReason: override?.humanOverrideReason ?? null,
+        };
+    });
+    const overallScore = weightedScore(competencyScores);
 
     const evaluation = await Evaluation.findOneAndUpdate(
         { jobId, candidateId, organizationId },
@@ -134,10 +142,22 @@ export async function evaluateCandidate(
                 source: latestAnalysis?.source === 'ai' ? 'ai' : 'fallback',
             },
         },
-        { new: true, upsert: true, runValidators: true }
+        { returnDocument: 'after', upsert: true, runValidators: true }
     ).lean();
 
     return evaluation as unknown as IEvaluation;
+}
+
+function weightedScore(
+    items: Array<{ score: number; weight: number; humanOverrideScore?: number | null }>
+): number {
+    const totalWeight = items.reduce((sum, item) => sum + item.weight, 0) || 1;
+    return Math.round(
+        items.reduce(
+            (sum, item) => sum + (item.humanOverrideScore ?? item.score) * item.weight,
+            0
+        ) / totalWeight
+    );
 }
 
 export async function listEvaluations(
@@ -154,23 +174,20 @@ export async function compareCandidates(
     candidateIds: string[],
     organizationId: string
 ) {
-    const [scorecard, candidates] = await Promise.all([
+    // Comparing only reads. Scores change when someone evaluates or overrides them.
+    const [scorecard, candidates, evaluations] = await Promise.all([
         getOrCreateScorecard(jobId, organizationId),
         Candidate.find({ _id: { $in: candidateIds }, jobId, organizationId }).lean(),
+        Evaluation.find({ candidateId: { $in: candidateIds }, jobId, organizationId }).lean(),
     ]);
-
-    const evaluations = await Promise.all(
-        candidates.map(candidate =>
-            evaluateCandidate(jobId, candidate._id.toString(), organizationId)
-        )
-    );
 
     return {
         scorecard,
         candidates: candidates.map(candidate => {
-            const evaluation = evaluations.find(
-                item => item.candidateId.toString() === candidate._id.toString()
-            );
+            const evaluation =
+                evaluations.find(
+                    item => item.candidateId.toString() === candidate._id.toString()
+                ) ?? null;
             return {
                 candidate,
                 evaluation,
@@ -201,7 +218,7 @@ export async function saveScorecardTemplate(
         const template = await ScorecardTemplate.findOneAndUpdate(
             { _id: id, organizationId },
             { $set: values },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         ).lean();
         if (!template) throw new NotFoundError('Scorecard template');
         return template;
@@ -244,14 +261,7 @@ export async function overrideEvaluation(
     if (!competency) throw new ValidationError('Competency is not part of this evaluation');
     competency.humanOverrideScore = dto.score;
     competency.humanOverrideReason = dto.reason;
-    const totalWeight =
-        evaluation.competencyScores.reduce((sum, item) => sum + item.weight, 0) || 1;
-    evaluation.overallScore = Math.round(
-        evaluation.competencyScores.reduce(
-            (sum, item) => sum + (item.humanOverrideScore ?? item.score) * item.weight,
-            0
-        ) / totalWeight
-    );
+    evaluation.overallScore = weightedScore(evaluation.competencyScores);
     evaluation.recommendation = recommend(evaluation.overallScore);
     evaluation.reviewStatus = 'reviewed';
     evaluation.reviewedBy = userId;
@@ -268,7 +278,7 @@ export async function reviewEvaluation(
     const evaluation = await Evaluation.findOneAndUpdate(
         { _id: evaluationId, organizationId },
         { $set: { reviewStatus: 'reviewed', reviewedBy: userId, reviewedAt: new Date() } },
-        { new: true }
+        { returnDocument: 'after' }
     ).lean();
     if (!evaluation) throw new NotFoundError('Evaluation');
     return evaluation;
@@ -324,7 +334,7 @@ function scoreCompetency(
         weight: competency.weight,
         rationale:
             matches.length > 0
-                ? `Found ${matches.length} relevant signal(s) for ${competency.name}.`
+                ? `Mentions ${competency.name} or a related term. Read the evidence before relying on this score.`
                 : `Limited direct evidence for ${competency.name}; review manually.`,
         evidence,
     };

@@ -12,11 +12,18 @@ export const createJobSchema = z.object({
 
 export const updateJobSchema = createJobSchema.partial();
 
+export const publishJobSchema = z.object({ isPublic: z.boolean() });
+
 export const jobQuerySchema = z.object({
     page: z.coerce.number().min(1).default(1),
     limit: z.coerce.number().min(1).max(100).default(20),
     status: z.enum(['active', 'paused', 'closed']).optional(),
     search: z.string().optional(),
+    /** Archived roles instead of current ones. */
+    archived: z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform(value => value === 'true'),
     sort: z.enum(['createdAt', '-createdAt', 'title', '-title']).default('-createdAt'),
 });
 

@@ -1,11 +1,12 @@
+import { extractExperience, extractLocation, extractSkills } from './profile-text';
 import puppeteer from 'puppeteer';
-import type { SourcingProvider as ISourcingProvider } from './provider.interface';
+import type { RawCandidate, SourcingProvider as ISourcingProvider } from './provider.interface';
 
 export const puppeteerProvider: ISourcingProvider = {
     name: 'puppeteer',
 
-    async search(query: string, limit: number = 10): Promise<any[]> {
-        const rawCandidates: any[] = [];
+    async search(query: string, limit: number = 10): Promise<RawCandidate[]> {
+        const rawCandidates: RawCandidate[] = [];
 
         const browser = await puppeteer.launch({
             headless: true,
@@ -62,18 +63,15 @@ export const puppeteerProvider: ISourcingProvider = {
 
             for (const res of results) {
                 rawCandidates.push({
-                    provider: 'puppeteer',
-                    externalId: res.url.split('linkedin.com/in/')[1]?.replace(/\/$/, '') || res.url,
-                    data: {
-                        name: res.name,
-                        headline: res.headline,
-                        linkedinUrl: res.url,
-                        rawSnippet: res.snippet,
-                    },
+                    name: res.name,
+                    headline: res.headline,
+                    linkedinUrl: res.url,
+                    summary: res.snippet,
+                    skills: extractSkills(res.snippet),
+                    experience: extractExperience(res.snippet),
+                    location: extractLocation(res.snippet),
                 });
             }
-        } catch (error) {
-            console.error('[PuppeteerProvider] Failed to scrape:', error);
         } finally {
             await browser.close();
         }

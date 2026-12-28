@@ -28,7 +28,7 @@ export type MessageChannel = 'email' | 'linkedin';
 export type MessageStatus = 'pending' | 'sent' | 'failed' | 'replied';
 export type IntentType = 'interested' | 'not_interested' | 'maybe';
 
-export type SourcingProvider = 'serper' | 'puppeteer' | 'mock';
+export type SourcingProvider = 'serper' | 'puppeteer' | 'duckduckgo' | 'mock';
 
 export interface IUser {
     _id: string;
@@ -40,6 +40,7 @@ export interface IUser {
     googleId?: string;
     password?: string;
     emailVerified?: boolean;
+    verificationSentAt?: Date | null;
     failedLoginAttempts?: number;
     lockedUntil?: Date | null;
     resetPasswordTokenHash?: string | null;
@@ -99,6 +100,9 @@ export interface IJob {
     status: JobStatus;
     sourcingQueries: string[];
     candidateCount?: number;
+    isPublic?: boolean;
+    publishedAt?: Date | null;
+    publishedBy?: string | null;
     deletedAt?: Date | null;
     createdAt: Date;
     updatedAt: Date;
@@ -118,17 +122,18 @@ export interface ICandidate {
     organizationId?: string | null;
     jobId: string;
     name: string;
-    email?: string;
+    email?: string | null;
     phone?: string;
     currentCompany?: string;
     currentTitle?: string;
-    linkedinUrl: string;
+    linkedinUrl?: string;
     headline: string;
     summary: string;
     skills: string[];
     experience: string;
     location: string;
-    source: SourcingProvider | 'manual';
+    /** Where the person came from: a search provider, 'manual', 'import', 'Referral' and so on. */
+    source: string;
     starred?: boolean;
     tags?: string[];
     notes?: string;
@@ -144,10 +149,12 @@ export interface ICandidate {
     lastActivityAt?: Date | null;
     status: CandidateStatus;
     score?: ICandidateScore;
+    stageSince?: Date;
+    appliedAt?: Date | null;
     scoredAt?: Date;
-    contactedAt?: Date;
-    respondedAt?: Date;
-    hiredAt?: Date;
+    contactedAt?: Date | null;
+    respondedAt?: Date | null;
+    hiredAt?: Date | null;
     outreachMessages: string[];
     createdAt: Date;
     updatedAt: Date;
@@ -155,13 +162,7 @@ export interface ICandidate {
 
 export type InterviewType = 'screening' | 'technical' | 'behavioral' | 'system_design' | 'final';
 export type InterviewStatus =
-    | 'draft'
-    | 'scheduled'
-    | 'completed'
-    | 'analyzing'
-    | 'analysis_ready'
-    | 'reviewed'
-    | 'cancelled';
+    'draft' | 'scheduled' | 'completed' | 'analyzing' | 'analysis_ready' | 'reviewed' | 'cancelled';
 
 export interface ITranscriptSegment {
     _id: string;
@@ -194,8 +195,19 @@ export interface IInterview {
     notes: string;
     transcriptText?: string;
     analysisId?: string | null;
+    /** Video call link or address. */
+    location?: string;
+    /** Time zone the invitation is written in, such as Asia/Dhaka. */
+    timezone?: string;
+    proposedTimes?: Date[];
+    bookingBy?: string | null;
+    bookingSentAt?: Date | null;
+    bookingNote?: string;
     calendarEventUrl?: string | null;
     inviteSentAt?: Date | null;
+    /** True when the details changed after the invitation went out. */
+    inviteOutdated?: boolean;
+    inviteSequence?: number;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -393,9 +405,8 @@ export interface IMessage {
     source?: 'ai' | 'fallback';
     intent?: IntentType;
     intentConfidence?: number;
-    schedulingLink?: string;
-    sentAt?: Date;
-    repliedAt?: Date;
+    sentAt?: Date | null;
+    repliedAt?: Date | null;
     createdAt: Date;
 }
 

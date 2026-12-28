@@ -44,8 +44,12 @@ export async function createDecision(
     return result.toJSON();
 }
 
-export async function listDecisions(jobId: string, organizationId: string) {
+export async function listDecisions(jobId: string, organizationId: string, role?: string) {
     const job = await Job.exists({ _id: jobId, organizationId });
     if (!job) throw new NotFoundError('Job');
-    return HiringDecision.find({ jobId, organizationId }).sort({ createdAt: -1 }).lean();
+    // Viewers get no offers, so they do not hear of them here either.
+    const hidden = role === 'viewer' ? { decision: { $ne: 'offer' as const } } : {};
+    return HiringDecision.find({ jobId, organizationId, ...hidden })
+        .sort({ createdAt: -1 })
+        .lean();
 }
