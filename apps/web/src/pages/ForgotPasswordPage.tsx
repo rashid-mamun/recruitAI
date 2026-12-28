@@ -1,71 +1,50 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Mail } from 'lucide-react';
+import { AuthLayout } from '@/app/PublicShell';
 import { requestPasswordReset } from '@/services/auth';
+import { Button, Field, Input, Note, usePageTitle } from '@/ui';
 
 export default function ForgotPasswordPage() {
     const [email, setEmail] = useState('');
-    const [message, setMessage] = useState('');
-    const [error, setError] = useState('');
-    const [loading, setLoading] = useState(false);
-
-    const submit = async (event: React.FormEvent) => {
+    const request = useMutation({
+        mutationFn: () => requestPasswordReset(email.trim()),
+        meta: { quiet: true },
+    });
+    usePageTitle('Reset your password');
+    const submit = (event: FormEvent) => {
         event.preventDefault();
-        setError('');
-        setMessage('');
-        setLoading(true);
-        try {
-            const result = await requestPasswordReset(email);
-            setMessage(result.message);
-        } catch (err: any) {
-            setError(err?.message || 'Password reset request failed.');
-        } finally {
-            setLoading(false);
-        }
+        if (email.includes('@')) request.mutate();
     };
-
+    if (request.isSuccess) {
+        return (
+            <AuthLayout title="Check your email">
+                <p>
+                    If {email.trim()} has an account, a link to choose a new password is on its way.
+                    Look in spam too.
+                </p>
+                <Link to="/login">Back to sign in</Link>
+            </AuthLayout>
+        );
+    }
     return (
-        <main className="auth-shell animate-fade-in">
-            <section className="auth-card-v2 animate-slide-up" aria-label="Forgot password">
-                <div className="auth-panel__header">
-                    <p className="auth-kicker">Account recovery</p>
-                    <h1>Reset password</h1>
-                    <p>Enter your work email and we will send reset instructions.</p>
-                </div>
-
-                {error && <div className="auth-error">{error}</div>}
-                {message && <div className="auth-success">{message}</div>}
-
-                <form onSubmit={submit} className="auth-form">
-                    <div className="form-group">
-                        <label className="label" htmlFor="reset-email">
-                            Work email
-                        </label>
-                        <div className="auth-field">
-                            <Mail size={17} />
-                            <input
-                                id="reset-email"
-                                className="input"
-                                type="email"
-                                required
-                                value={email}
-                                onChange={(event) => setEmail(event.target.value)}
-                                placeholder="name@company.com"
-                            />
-                        </div>
-                    </div>
-
-                    <button className="btn btn--primary auth-submit-btn" disabled={loading}>
-                        {loading ? <div className="spinner" /> : 'Send reset link'}
-                    </button>
-                </form>
-
-                <div className="auth-footer">
-                    <Link className="auth-toggle-link" to="/login">
-                        <ArrowLeft size={14} /> Back to sign in
-                    </Link>
-                </div>
-            </section>
-        </main>
+        <AuthLayout title="Reset your password">
+            {request.error && <Note tone="danger">{request.error.message}</Note>}
+            <form className="stack" onSubmit={submit}>
+                <Field label="Email" hint="We send a link to choose a new password.">
+                    <Input
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                    />
+                </Field>
+                <Button type="submit" variant="primary" size="lg" block busy={request.isPending}>
+                    Send link
+                </Button>
+            </form>
+            <Link to="/login">Back to sign in</Link>
+        </AuthLayout>
     );
 }

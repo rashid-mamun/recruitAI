@@ -1,176 +1,88 @@
-import { Link } from 'react-router-dom';
-import type { ReactNode } from 'react';
-import {
-    ArrowRight,
-    BarChart3,
-    FileText,
-    MessageSquare,
-    ShieldCheck,
-    Sparkles,
-} from 'lucide-react';
+import { PublicShell } from '@/app/PublicShell';
 import { useAuth } from '@/contexts/AuthContext';
+import { ButtonLink, usePageTitle } from '@/ui';
 
-const heroImage =
-    'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1800&q=80';
+const STEPS = [
+    [
+        'Describe the role',
+        'Write what you need. The requirements become a scorecard, so everyone is judged on the same skills.',
+    ],
+    [
+        'Add and contact people',
+        'Upload resumes or a CSV file. AI scores the match and drafts a first message. You check it before it goes out.',
+    ],
+    [
+        'Interview and decide',
+        'Plan interviews with your team, compare up to four people side by side, and write down why you chose.',
+    ],
+] as const;
+
+const CHECKS = [
+    [
+        'Every score has a reason',
+        'You see what counted for a person and what to ask about, not just a number.',
+    ],
+    [
+        'Quotes lead to the source',
+        'Each point from an interview links to the line in the transcript it came from.',
+    ],
+    [
+        'People have the last word',
+        'Anyone in your team can change a score and say why. AI never rejects or hires.',
+    ],
+] as const;
 
 export default function LandingPage() {
-    const { isAuthenticated } = useAuth();
-
+    const { user } = useAuth();
+    usePageTitle('Hire on evidence');
     return (
-        <main style={{ minHeight: '100vh', background: 'var(--bg-primary)' }}>
-            <section
-                style={{
-                    minHeight: '88vh',
-                    display: 'flex',
-                    alignItems: 'center',
-                    backgroundImage: `linear-gradient(90deg, rgba(7,10,22,0.86), rgba(7,10,22,0.58), rgba(7,10,22,0.22)), url(${heroImage})`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center',
-                    padding: '32px min(6vw, 72px)',
-                }}
-            >
-                <div style={{ maxWidth: 760 }}>
-                    <div
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            border: '1px solid rgba(255,255,255,0.24)',
-                            borderRadius: 999,
-                            padding: '6px 12px',
-                            color: '#dbeafe',
-                            fontSize: 13,
-                            marginBottom: 18,
-                        }}
-                    >
-                        <Sparkles size={14} />
-                        <span>Free-first AI recruiting intelligence</span>
-                    </div>
-                    <h1
-                        style={{
-                            fontSize: 64,
-                            lineHeight: 0.96,
-                            margin: 0,
-                            color: '#fff',
-                            letterSpacing: 0,
-                        }}
-                    >
-                        RecruitAI
-                    </h1>
-                    <p
-                        style={{
-                            maxWidth: 660,
-                            color: 'rgba(255,255,255,0.82)',
-                            fontSize: 18,
-                            lineHeight: 1.6,
-                            margin: '22px 0 28px',
-                        }}
-                    >
-                        Capture interviews, analyze evidence, score candidates on structured
-                        scorecards, compare finalists, and generate leadership-ready reports.
-                    </p>
-                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                        <Link className="btn btn--primary" to="/contact">
-                            Request Demo <ArrowRight size={16} />
-                        </Link>
-                        <Link
-                            className="btn btn--secondary"
-                            to={isAuthenticated ? '/jobs' : '/login'}
-                            style={{
-                                color: '#fff',
-                                borderColor: 'rgba(255,255,255,0.38)',
-                                background: 'rgba(255,255,255,0.12)',
-                                backdropFilter: 'blur(10px)',
-                            }}
-                        >
-                            {isAuthenticated ? 'Open Dashboard' : 'Sign In'}
-                        </Link>
-                    </div>
+        <PublicShell>
+            <section className="hero">
+                <h1>Hire on evidence, not on memory</h1>
+                <p className="lead">
+                    RecruitAI keeps roles, candidates and interviews in one place, and shows the
+                    proof behind every score.
+                </p>
+                <div className="row row--wrap">
+                    <ButtonLink to={user ? '/today' : '/login?new=1'} variant="primary" size="lg">
+                        {user ? 'Open app' : 'Create an account'}
+                    </ButtonLink>
+                    <ButtonLink to="/contact" size="lg">
+                        Ask for a demo
+                    </ButtonLink>
                 </div>
+                <picture className="hero__shot">
+                    <source media="(max-width: 639px)" srcSet="/product-phone.webp" />
+                    <img
+                        src="/product.webp"
+                        width={1280}
+                        height={800}
+                        alt="Three candidates for one role compared side by side, with a score, a reason and evidence for each skill."
+                    />
+                </picture>
             </section>
-
-            <section style={{ padding: '56px min(6vw, 72px)' }}>
-                <div
-                    style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                        gap: 14,
-                    }}
-                >
-                    <Feature icon={<FileText size={20} />} title="Interview Intelligence">
-                        Upload transcripts, parse speaker turns, and produce structured interview
-                        analysis with free-first AI fallback.
-                    </Feature>
-                    <Feature icon={<BarChart3 size={20} />} title="Structured Evaluation">
-                        Evaluate every candidate on the same weighted scorecard and compare
-                        finalists side by side.
-                    </Feature>
-                    <Feature icon={<MessageSquare size={20} />} title="Team Review">
-                        Add comments, open reviews, capture decisions, and preserve audit trails.
-                    </Feature>
-                    <Feature icon={<ShieldCheck size={20} />} title="Production Foundation">
-                        Queues, tests, audit logs, rate limits, docs, and deployment-ready services.
-                    </Feature>
-                </div>
+            <section className="band">
+                <h2>How it works</h2>
+                <ol className="trio trio--numbered">
+                    {STEPS.map(([title, text]) => (
+                        <li key={title}>
+                            <h3>{title}</h3>
+                            <p>{text}</p>
+                        </li>
+                    ))}
+                </ol>
             </section>
-            <footer
-                style={{
-                    padding: '24px min(6vw, 72px)',
-                    borderTop: '1px solid var(--color-border)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                    color: 'var(--color-text-muted)',
-                    fontSize: 13,
-                }}
-            >
-                <span>RecruitAI</span>
-                <div style={{ display: 'flex', gap: 14 }}>
-                    <Link to="/privacy" style={{ color: 'inherit' }}>
-                        Privacy
-                    </Link>
-                    <Link to="/terms" style={{ color: 'inherit' }}>
-                        Terms
-                    </Link>
-                </div>
-            </footer>
-        </main>
-    );
-}
-
-function Feature({
-    icon,
-    title,
-    children,
-}: {
-    icon: ReactNode;
-    title: string;
-    children: ReactNode;
-}) {
-    return (
-        <article
-            className="card"
-            style={{
-                padding: 20,
-                minHeight: 170,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-            }}
-        >
-            <div style={{ color: 'var(--color-primary)' }}>{icon}</div>
-            <h2 style={{ fontSize: 18, margin: 0 }}>{title}</h2>
-            <p
-                style={{
-                    color: 'var(--color-text-muted)',
-                    fontSize: 14,
-                    lineHeight: 1.55,
-                    margin: 0,
-                }}
-            >
-                {children}
-            </p>
-        </article>
+            <section className="band">
+                <h2>How the AI is kept honest</h2>
+                <ul className="trio">
+                    {CHECKS.map(([title, text]) => (
+                        <li key={title}>
+                            <h3>{title}</h3>
+                            <p>{text}</p>
+                        </li>
+                    ))}
+                </ul>
+            </section>
+        </PublicShell>
     );
 }

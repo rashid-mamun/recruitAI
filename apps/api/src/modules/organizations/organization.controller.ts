@@ -2,12 +2,14 @@ import type { Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { recordAuditLog } from '@/modules/audit/audit.service';
 import * as OrganizationService from './organization.service';
+import { getAuthUser } from '@/utils/tenant';
 import { handleStripeWebhook } from './billing.service';
 import {
     acceptInviteSchema,
     billingCheckoutSchema,
     inviteMemberSchema,
     updateMemberSchema,
+    updateOrganizationSchema,
 } from './organization.schema';
 
 export const listMyOrganizations = asyncHandler(async (req: Request, res: Response) => {
@@ -20,6 +22,25 @@ export const getCurrentOrganization = asyncHandler(async (req: Request, res: Res
     const userId = (req as any).user?.userId || (req as any).user?.id;
     const organizationId = (req as any).user?.organizationId;
     const organization = await OrganizationService.getOrganizationForUser(userId, organizationId);
+    res.json({ success: true, data: organization });
+});
+
+export const updateOrganization = asyncHandler(async (req: Request, res: Response) => {
+    const { userId, organizationId } = getAuthUser(req);
+    const { name } = updateOrganizationSchema.parse(req.body);
+    const { before, organization } = await OrganizationService.renameOrganization(
+        userId!,
+        organizationId!,
+        name
+    );
+    await recordAuditLog({
+        req,
+        action: 'organization.renamed',
+        resourceType: 'organization',
+        resourceId: organizationId,
+        before: { name: before },
+        after: { name },
+    });
     res.json({ success: true, data: organization });
 });
 

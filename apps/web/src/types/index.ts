@@ -31,21 +31,24 @@ export interface Membership {
     role: 'owner' | 'admin' | 'recruiter' | 'interviewer' | 'viewer';
     status: 'active' | 'invited' | 'disabled';
     invitedEmail?: string | null;
-    inviteToken?: string;
     user?: { id: string; name: string; email: string } | null;
     createdAt: string;
     updatedAt: string;
 }
 
-export interface AuthContextType {
-    user: User | null;
-    login: (email: string, password: string) => Promise<void>;
-    register: (name: string, email: string, password: string) => Promise<void>;
-    loginWithGoogle: (credential: string) => Promise<void>;
-    logout: () => void;
-    switchWorkspace: (organizationId: string) => Promise<void>;
-    isAuthenticated: boolean;
-    isLoading: boolean;
+export interface InvitePreview {
+    workspaceName: string;
+    role: Membership['role'];
+    email: string;
+    hasAccount: boolean;
+}
+
+/** What is connected on the server. */
+export interface Integrations {
+    email: boolean;
+    ai: boolean;
+    candidateSearch: 'sample' | 'live' | 'off';
+    payments: boolean;
 }
 
 // ─── Enums──
@@ -86,7 +89,9 @@ export interface Job {
         new?: number;
         scored?: number;
         contacted?: number;
+        replied?: number;
         interested?: number;
+        scheduling?: number;
         hired?: number;
         topScore?: number | null;
         avgScore?: number | null;
@@ -126,11 +131,11 @@ export interface Candidate {
     _id: string;
     jobId: string;
     name: string;
-    email?: string;
+    email?: string | null;
     phone?: string;
     currentCompany?: string;
     currentTitle?: string;
-    linkedinUrl: string;
+    linkedinUrl?: string;
     headline: string;
     summary: string;
     skills: string[];
@@ -211,6 +216,14 @@ export interface Interview {
     durationMinutes?: number | null;
     interviewerNames: string[];
     interviewerIds?: string[];
+    location?: string;
+    timezone?: string;
+    /** The time or place changed after the candidate was invited. */
+    inviteOutdated?: boolean;
+    candidateName?: string | null;
+    candidateHasEmail?: boolean;
+    jobTitle?: string | null;
+    interviewers?: Array<{ id: string; name: string }>;
     transcriptFileId?: string | null;
     audioFileId?: string | null;
     notes: string;
@@ -403,11 +416,9 @@ export interface Message {
 }
 
 // ─── Notification ────
-export type NotificationType = 'scored' | 'sourced' | 'responded' | 'outreach_sent' | 'hired';
-
 export interface AppNotification {
-    id: string;
-    type: NotificationType;
+    _id: string;
+    type: string;
     message: string;
     link?: string;
     read: boolean;
@@ -420,14 +431,6 @@ export interface ApiSuccess<T> {
     data: T;
 }
 
-export interface ApiError {
-    success: false;
-    error: string;
-    code?: string;
-}
-
-export type ApiResponse<T> = ApiSuccess<T> | ApiError;
-
 export interface PaginatedResponse<T> {
     data: T[];
     pagination: {
@@ -436,15 +439,6 @@ export interface PaginatedResponse<T> {
         total: number;
         totalPages: number;
     };
-}
-
-export interface QueueStats {
-    name: string;
-    waiting: number;
-    active: number;
-    completed: number;
-    failed: number;
-    delayed: number;
 }
 
 export interface HiringAnalytics {
@@ -500,4 +494,48 @@ export interface EmailDelivery {
     deliveredAt?: string | null;
     repliedAt?: string | null;
     createdAt: string;
+}
+
+/** Another interview at the same time for the same candidate or interviewer. */
+export interface Clash {
+    _id: string;
+    title: string;
+    candidateName: string | null;
+    scheduledAt: string;
+    interviewers: string[];
+}
+
+type TodayPerson = Pick<
+    Candidate,
+    '_id' | 'name' | 'jobId' | 'status' | 'currentTitle' | 'lastActivityAt' | 'createdAt'
+> & { score?: { value: number } };
+
+export interface TodayGroup {
+    items: TodayPerson[];
+    total: number;
+}
+
+export interface TodayData {
+    interviews: Interview[];
+    toReview: Interview[];
+    reviews: Review[];
+    /** Interviewers do not get the rest. */
+    toSend?: TodayGroup;
+    replied?: TodayGroup;
+    toContact?: TodayGroup;
+    waiting?: TodayGroup;
+    setup?: { roles: number; candidates: number };
+}
+
+export interface ImportResult {
+    rows: Array<{
+        line: number;
+        name: string;
+        email: string;
+        status: 'ready' | 'duplicate' | 'invalid';
+        problem?: string;
+    }>;
+    ready: number;
+    added: number;
+    ignoredColumns: string[];
 }

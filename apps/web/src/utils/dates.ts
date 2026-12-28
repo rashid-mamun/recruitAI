@@ -1,0 +1,70 @@
+type When = string | number | Date;
+
+/** The browser's time zone, such as Asia/Dhaka. */
+export const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const format = (options: Intl.DateTimeFormatOptions) => (value: When) =>
+    new Intl.DateTimeFormat(undefined, options).format(new Date(value));
+
+export const shortDate = format({ day: 'numeric', month: 'short', year: 'numeric' });
+export const time = format({ hour: 'numeric', minute: '2-digit' });
+export const dateTime = format({
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+});
+
+const dayKey = (value: When) => new Date(value).toDateString();
+
+/** Today, Tomorrow or the date. */
+export function dayLabel(value: When): string {
+    const day = dayKey(value);
+    const now = new Date();
+    const shifted = (days: number) =>
+        new Date(now.getFullYear(), now.getMonth(), now.getDate() + days).toDateString();
+    if (day === shifted(0)) return 'Today';
+    if (day === shifted(1)) return 'Tomorrow';
+    if (day === shifted(-1)) return 'Yesterday';
+    return format({ weekday: 'long', day: 'numeric', month: 'long' })(value);
+}
+
+export function timeAgo(value: When): string {
+    const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60_000);
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+    const days = Math.floor(minutes / (24 * 60));
+    return days < 30 ? `${days} ${days === 1 ? 'day' : 'days'} ago` : shortDate(value);
+}
+
+/**
+ * Read a date and time field as a moment in the given time zone.
+ * `new Date(text)` would use the browser's zone, which is wrong when scheduling for elsewhere.
+ */
+export function fromZone(local: string, zone: string): Date {
+    const guess = new Date(`${local}:00Z`).getTime();
+    const offset = (moment: number) => new Date(`${toZone(moment, zone)}:00Z`).getTime() - moment;
+    // Twice, because the first guess can fall on the other side of a clock change.
+    const first = guess - offset(guess);
+    return new Date(guess - offset(first));
+}
+
+/** Text for a date and time field, showing a moment in the given time zone. */
+export function toZone(moment: When, zone: string): string {
+    const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('en-CA', {
+            timeZone: zone,
+            hourCycle: 'h23',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+        })
+            .formatToParts(new Date(moment))
+            .map((part) => [part.type, part.value]),
+    );
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}

@@ -1,10 +1,9 @@
-import { ShieldCheck } from 'lucide-react';
-import { LegalPage, type LegalSectionData } from './TermsPage';
+import { LegalPage, type LegalSection } from '@/app/LegalPage';
 
-const privacySections: LegalSectionData[] = [
+const SECTIONS: LegalSection[] = [
     {
         id: 'collection',
-        title: '1. Information we process',
+        title: 'Information we process',
         content: (
             <>
                 <p>
@@ -24,7 +23,7 @@ const privacySections: LegalSectionData[] = [
     },
     {
         id: 'use',
-        title: '2. How information is used',
+        title: 'How information is used',
         content: (
             <p>
                 We use this information to provide recruiting workflows, secure accounts, generate
@@ -35,19 +34,19 @@ const privacySections: LegalSectionData[] = [
     },
     {
         id: 'ai-providers',
-        title: '3. AI providers and integrations',
+        title: 'AI providers and integrations',
         content: (
             <p>
-                When provider credentials are configured, relevant prompts and content may be
-                processed by that provider to deliver the requested feature. The local free-first
-                fallback remains available when no external AI key is configured. Connected services
-                are also governed by their own privacy terms.
+                When an AI provider is configured, relevant prompts and content may be processed by
+                that provider to deliver the requested feature. When no AI provider is configured,
+                simple rules on our server are used instead. Connected services are also governed by
+                their own privacy terms.
             </p>
         ),
     },
     {
         id: 'retention',
-        title: '4. Retention and control',
+        title: 'Retention and control',
         content: (
             <p>
                 Workspace administrators should retain recruiting data only as long as necessary for
@@ -58,7 +57,7 @@ const privacySections: LegalSectionData[] = [
     },
     {
         id: 'security',
-        title: '5. Security and access',
+        title: 'Security and access',
         content: (
             <p>
                 Access is scoped by workspace and role. We use session controls, audit records, and
@@ -70,7 +69,7 @@ const privacySections: LegalSectionData[] = [
     },
     {
         id: 'rights',
-        title: '6. Privacy requests',
+        title: 'Privacy requests',
         content: (
             <p>
                 Requests to access, correct, export, or delete personal information should normally
@@ -85,11 +84,9 @@ const privacySections: LegalSectionData[] = [
 export default function PrivacyPage() {
     return (
         <LegalPage
-            icon={<ShieldCheck size={21} />}
-            eyebrow="Privacy"
-            title="Privacy Policy"
-            summary="A clear overview of what recruiting information RecruitAI processes, why it is used, and the controls available to your workspace."
-            sections={privacySections}
+            title="Privacy policy"
+            summary="What information RecruitAI handles, why it is needed, and the controls you have."
+            sections={SECTIONS}
         />
     );
 }

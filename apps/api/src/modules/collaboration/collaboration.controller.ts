@@ -10,7 +10,7 @@ import {
     updateReviewSchema,
 } from './collaboration.schema';
 import { getAuthUser } from '@/utils/tenant';
-import { createNotification } from '@/modules/notifications/notification.service';
+import { notifyPeople } from '@/modules/notifications/notification.service';
 
 export const listComments = asyncHandler(async (req: Request, res: Response) => {
     const params = resourceParamsSchema.parse(req.params);
@@ -54,18 +54,16 @@ export const createReview = asyncHandler(async (req: Request, res: Response) => 
         params.resourceId,
         dto
     );
-    if (dto.assignedTo) {
-        await createNotification({
-            organizationId: getAuthUser(req).organizationId!,
-            recipientUserId: dto.assignedTo,
-            type: 'review_assigned',
-            message: `A ${params.resourceType} review was assigned to you`,
-            link:
-                params.resourceType === 'candidate'
-                    ? `/candidates/${params.resourceId}`
-                    : undefined,
-        });
-    }
+    const { userId, organizationId } = getAuthUser(req);
+    await notifyPeople([dto.assignedTo], userId, {
+        organizationId: organizationId!,
+        type: 'review_assigned',
+        message: 'You were asked for a review',
+        link: {
+            candidate: `/candidates/${params.resourceId}?tab=notes`,
+            interview: `/interviews/${params.resourceId}?tab=team`,
+        }[params.resourceType as string],
+    });
     res.status(201).json({ success: true, data: review });
 });
 

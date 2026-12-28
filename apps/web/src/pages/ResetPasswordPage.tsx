@@ -1,76 +1,57 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, LockKeyhole } from 'lucide-react';
-import { confirmPasswordReset } from '@/services/auth';
+import { useState, type FormEvent } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AuthLayout } from '@/app/PublicShell';
+import { NewPasswordField, passwordIsGood } from '@/features/PasswordField';
+import { confirmPasswordReset, logout } from '@/services/auth';
+import { Button, ButtonLink, Note, usePageTitle } from '@/ui';
 
 export default function ResetPasswordPage() {
     const [params] = useSearchParams();
     const navigate = useNavigate();
-    const token = useMemo(() => params.get('token') || '', [params]);
+    const token = params.get('token') ?? '';
     const [password, setPassword] = useState('');
-    const [error, setError] = useState('');
-    const [loading, setLoading] = useState(false);
-
-    const submit = async (event: React.FormEvent) => {
-        event.preventDefault();
-        setError('');
-        setLoading(true);
-        try {
+    const [checked, setChecked] = useState(false);
+    usePageTitle('Choose a new password');
+    const save = useMutation({
+        mutationFn: async () => {
             await confirmPasswordReset(token, password);
-            navigate('/login');
-        } catch (err: any) {
-            setError(err?.message || 'Password reset failed.');
-        } finally {
-            setLoading(false);
-        }
+            // The old session ends with the old password.
+            await logout(false);
+        },
+        meta: { quiet: true },
+        onSuccess: () => navigate('/login?reset=1', { replace: true }),
+    });
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        setChecked(true);
+        if (passwordIsGood(password)) save.mutate();
     };
-
+    if (!token) {
+        return (
+            <AuthLayout title="This link is not complete">
+                <p>Open the link from the email again, or ask for a new one.</p>
+                <ButtonLink to="/forgot-password">Get a new link</ButtonLink>
+            </AuthLayout>
+        );
+    }
     return (
-        <main className="auth-shell animate-fade-in">
-            <section className="auth-card-v2 animate-slide-up" aria-label="Set new password">
-                <div className="auth-panel__header">
-                    <p className="auth-kicker">Account recovery</p>
-                    <h1>Set new password</h1>
-                    <p>Choose a new password for your RecruitAI account.</p>
-                </div>
-
-                {error && <div className="auth-error">{error}</div>}
-                {!token && <div className="auth-error">Reset token is missing.</div>}
-
-                <form onSubmit={submit} className="auth-form">
-                    <div className="form-group">
-                        <label className="label" htmlFor="new-password">
-                            New password
-                        </label>
-                        <div className="auth-field">
-                            <LockKeyhole size={17} />
-                            <input
-                                id="new-password"
-                                className="input"
-                                type="password"
-                                autoComplete="new-password"
-                                required
-                                value={password}
-                                onChange={(event) => setPassword(event.target.value)}
-                                placeholder="New password"
-                            />
-                        </div>
-                    </div>
-
-                    <button
-                        className="btn btn--primary auth-submit-btn"
-                        disabled={loading || !token}
-                    >
-                        {loading ? <div className="spinner" /> : 'Update password'}
-                    </button>
-                </form>
-
-                <div className="auth-footer">
-                    <Link className="auth-toggle-link" to="/login">
-                        <ArrowLeft size={14} /> Back to sign in
-                    </Link>
-                </div>
-            </section>
-        </main>
+        <AuthLayout title="Choose a new password">
+            {save.error && <Note tone="danger">{save.error.message}</Note>}
+            <form className="stack" onSubmit={submit} noValidate>
+                <NewPasswordField
+                    value={password}
+                    onChange={setPassword}
+                    error={
+                        checked && !passwordIsGood(password)
+                            ? 'This password does not follow all the rules yet.'
+                            : null
+                    }
+                />
+                <Button type="submit" variant="primary" size="lg" block busy={save.isPending}>
+                    Save password
+                </Button>
+            </form>
+        </AuthLayout>
     );
 }

@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+export const updateOrganizationSchema = z.object({
+    name: z.string().trim().min(2, 'Name is too short').max(120, 'Name is too long'),
+});
+
 export const inviteMemberSchema = z.object({
     email: z.string().email(),
     role: z.enum(['admin', 'recruiter', 'interviewer', 'viewer']).default('recruiter'),

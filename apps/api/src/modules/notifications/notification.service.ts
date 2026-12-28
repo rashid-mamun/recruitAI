@@ -9,6 +9,16 @@ export async function createNotification(input: {
 }) {
     return (await Notification.create(input)).toJSON();
 }
+/** Tell people about work given to them, but not about what they did themselves. */
+export async function notifyPeople(
+    userIds: Array<string | null | undefined>,
+    actorUserId: string | null | undefined,
+    input: { organizationId: string; type: string; message: string; link?: string }
+) {
+    const recipients = [...new Set(userIds)].filter(id => id && id !== actorUserId);
+    await Notification.insertMany(recipients.map(id => ({ ...input, recipientUserId: id })));
+}
+
 export async function listNotifications(organizationId: string, userId: string) {
     return Notification.find({
         organizationId,

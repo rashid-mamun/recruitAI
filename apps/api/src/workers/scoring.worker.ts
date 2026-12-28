@@ -270,7 +270,7 @@ function calculateFallbackScore(
 
     return {
         score: Math.min(Math.max(score, 0), 100),
-        reasoning: `[Rule-based] ${strengths.join('. ') || weaknesses.join('. ') || 'Basic profile evaluated'}.`,
+        reasoning: `${strengths.join('. ') || weaknesses.join('. ') || 'Basic profile evaluated'}.`,
         strengths,
         weaknesses,
     };

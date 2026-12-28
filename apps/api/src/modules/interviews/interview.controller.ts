@@ -8,15 +8,28 @@ import {
     transcriptBodySchema,
     updateInterviewSchema,
 } from './interview.schema';
+import { notifyPeople } from '@/modules/notifications/notification.service';
 import { getAuthUser } from '@/utils/tenant';
 import { uploadFileSchema } from '@/modules/files/file.schema';
 import * as FileService from '@/modules/files/file.service';
 import { Interview } from './interview.model';
 
+const notifyInterviewers = (req: Request, interview: { _id: unknown }, added: string[]) => {
+    const { organizationId, userId } = getAuthUser(req);
+    const { candidateName } = interview as { candidateName?: string };
+    return notifyPeople(added, userId, {
+        organizationId: organizationId!,
+        type: 'interview_assigned',
+        message: `You are interviewing ${candidateName ?? 'a candidate'}`,
+        link: `/interviews/${String(interview._id)}`,
+    });
+};
+
 export const createInterview = asyncHandler(async (req: Request, res: Response) => {
     const dto = createInterviewSchema.parse(req.body);
     const { organizationId } = getAuthUser(req);
     const interview = await InterviewService.createInterview(dto, organizationId);
+    await notifyInterviewers(req, interview, dto.interviewerIds);
     const clashes = await InterviewService.findClashes(interview, organizationId);
     res.status(201).json({ success: true, data: interview, clashes });
 });
@@ -42,6 +55,11 @@ export const getInterview = asyncHandler(async (req: Request, res: Response) => 
 export const updateInterview = asyncHandler(async (req: Request, res: Response) => {
     const dto = updateInterviewSchema.parse(req.body);
     const { organizationId, workspaceRole } = getAuthUser(req);
+    const before = dto.interviewerIds
+        ? await Interview.findOne({ _id: req.params.id, organizationId })
+              .select('interviewerIds')
+              .lean()
+        : null;
     // Interviewers record how it went. Planning stays with the recruiting team.
     const notAllowed = Object.keys(dto).some(key => !['notes', 'status'].includes(key));
     if (
@@ -51,6 +69,11 @@ export const updateInterview = asyncHandler(async (req: Request, res: Response) 
         throw new AppError('Only the recruiting team can change the plan', 403, 'FORBIDDEN');
     }
     const interview = await InterviewService.updateInterview(req.params.id, dto, organizationId);
+    await notifyInterviewers(
+        req,
+        interview,
+        (dto.interviewerIds ?? []).filter(id => !before?.interviewerIds?.includes(id))
+    );
     const clashes = await InterviewService.findClashes(interview, organizationId);
     res.json({ success: true, data: interview, clashes });
 });

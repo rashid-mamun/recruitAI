@@ -58,6 +58,20 @@ export async function listOrganizationMembers(
     });
 }
 
+export async function renameOrganization(userId: string, organizationId: string, name: string) {
+    await requireManageAccess(userId, organizationId, true);
+    const before = await Organization.findOneAndUpdate(
+        { _id: organizationId },
+        { $set: { name } },
+        { returnDocument: 'before', runValidators: true }
+    ).lean();
+    if (!before) throw new NotFoundError('Organization');
+    return {
+        before: before.name,
+        organization: { ...before, name } as unknown as IOrganization,
+    };
+}
+
 export async function inviteMember(
     userId: string,
     organizationId: string,

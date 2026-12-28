@@ -5,6 +5,7 @@ const router: ExpressRouter = Router();
 
 router.get('/organizations', OrganizationController.listMyOrganizations);
 router.get('/organizations/current', OrganizationController.getCurrentOrganization);
+router.patch('/organizations/current', OrganizationController.updateOrganization);
 router.get('/organizations/current/members', OrganizationController.listMembers);
 router.post('/organizations/current/invites', OrganizationController.inviteMember);
 router.post('/organizations/invites/accept', OrganizationController.acceptInvite);

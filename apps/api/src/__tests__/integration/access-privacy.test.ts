@@ -13,6 +13,7 @@ import { HiringDecision } from '@/modules/decisions/hiring-decision.model';
 import { Comment } from '@/modules/collaboration/comment.model';
 import { FileAsset } from '@/modules/files/file-asset.model';
 import { AuditLog } from '@/modules/audit/audit-log.model';
+import { Notification } from '@/modules/notifications/notification.model';
 import * as storage from '@/modules/files/storage.provider';
 
 const app = createApp();
@@ -349,5 +350,63 @@ describe('Bad requests', () => {
         const response = await call(owner.token, 'post', `/api/jobs/${job._id}/sourcing-tasks`, {});
         Object.assign(env, before);
         expect([response.status, response.body.code]).toEqual([503, 'SOURCING_NOT_CONFIGURED']);
+    });
+});
+
+describe('Workspace name', () => {
+    it('can be changed by the owner, and only by someone who manages the workspace', async () => {
+        const owner = await register('Namer');
+        const url = '/api/organizations/current';
+        const renamed = await call(owner.token, 'patch', url, { name: '  Bright Hiring ' });
+        expect(renamed.status).toBe(200);
+        expect((await call(owner.token, 'get', url)).body.data.name).toBe('Bright Hiring');
+        expect(await AuditLog.countDocuments({ action: 'organization.renamed' })).toBe(1);
+
+        for (const role of ['viewer', 'interviewer'] as const) {
+            const member = await join(owner.organizationId, role, `The ${role}`);
+            const refused = await call(member.token, 'patch', url, { name: 'Mine now' });
+            expect(refused.status).toBe(403);
+        }
+        expect((await call(owner.token, 'patch', url, { name: ' ' })).status).toBe(400);
+        expect((await call(owner.token, 'get', url)).body.data.name).toBe('Bright Hiring');
+    });
+});
+
+describe('Being told about new work', () => {
+    it('tells an interviewer once, and never the person who planned it', async () => {
+        const owner = await register('Planner');
+        const interviewer = await join(owner.organizationId, 'interviewer', 'Asker');
+        const person = await seedCandidate(owner.organizationId, 'New Person');
+        const created = await call(owner.token, 'post', '/api/interviews', {
+            jobId: person.job._id,
+            candidateId: person.id,
+            title: 'First talk',
+            interviewerIds: [owner.userId, interviewer.userId],
+        });
+        expect(created.status).toBe(201);
+        const saved = await call(owner.token, 'patch', `/api/interviews/${created.body.data._id}`, {
+            interviewerIds: [owner.userId, interviewer.userId],
+            title: 'Second name',
+        });
+        expect(saved.status).toBe(200);
+        const told = await Notification.find({ type: 'interview_assigned' }).lean();
+        expect(told.map(item => String(item.recipientUserId))).toEqual([interviewer.userId]);
+        expect(told[0].link).toBe(`/interviews/${created.body.data._id}`);
+    });
+
+    it('tells a colleague who is asked for a review', async () => {
+        const owner = await register('Asker');
+        const viewer = await join(owner.organizationId, 'viewer', 'Reviewer');
+        const person = await seedCandidate(owner.organizationId, 'Reviewed Person');
+        const asked = await call(
+            owner.token,
+            'post',
+            `/api/collaboration/candidate/${person.id}/reviews`,
+            { note: 'Please look', assignedTo: viewer.userId }
+        );
+        expect(asked.status).toBe(201);
+        const list = await call(viewer.token, 'get', '/api/notifications');
+        expect(list.body.data).toHaveLength(1);
+        expect(list.body.data[0].link).toContain(person.id);
     });
 });

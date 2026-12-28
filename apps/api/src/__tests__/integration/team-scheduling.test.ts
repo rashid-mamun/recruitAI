@@ -167,7 +167,12 @@ describe('Interview scheduling', () => {
         expect(mail.text).toContain('Monday, 1 March 2027 at 15:30 (Asia/Dhaka)');
         expect(mail.text).toContain('https://meet.example.com/abc');
         expect(mail.attachments![0].content).toContain('METHOD:REQUEST');
-        expect(await Notification.countDocuments({ recipientUserId: interviewer.userId })).toBe(1);
+        expect(
+            await Notification.countDocuments({
+                recipientUserId: interviewer.userId,
+                type: 'interview',
+            })
+        ).toBe(1);
 
         const moved = await call(owner.token, 'patch', `/api/interviews/${id}`, {
             scheduledAt: '2027-03-02T09:30:00Z',
