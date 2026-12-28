@@ -67,7 +67,7 @@ const INTERVIEWER: Rule[] = [
     { methods: READ, path: route(`/tasks/${ID}(?:/stream)?`) },
     {
         methods: READ,
-        path: route(`/candidates/${ID}`),
+        path: route(`/candidates/${ID}(?:/timeline)?`),
         check: (auth, match) => seesCandidate(auth, match[1]),
     },
     {

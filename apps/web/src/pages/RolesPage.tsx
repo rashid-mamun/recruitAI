@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { RoleForm } from '@/features/RoleForm';
 import { RoleMenu } from '@/features/RoleMenu';
+import { StepsBar } from '@/features/StepsBar';
 import { useQueryParams } from '@/hooks/useQueryParams';
 import { getJobs, restoreJob } from '@/services/api';
 import { Button, Empty, Loaded, PageHead, Panel, Pill, SearchInput, Toggles, toast } from '@/ui';
@@ -16,14 +17,6 @@ const VIEWS = [
     ['archived', 'Archived'],
 ] as const;
 type View = (typeof VIEWS)[number][0];
-
-const COUNTS = [
-    ['new', 'New'],
-    ['contacted', 'Contacted'],
-    ['replied', 'Replied'],
-    ['scheduling', 'Interviewing'],
-    ['hired', 'Hired'],
-] as const;
 
 export default function RolesPage() {
     const { canEdit } = useAuth();
@@ -44,7 +37,7 @@ export default function RolesPage() {
 
     return (
         <>
-            <PageHead title="Roles" actions={newRole} />
+            <PageHead title="Roles" inline actions={newRole} />
             <div className="filters">
                 <SearchInput
                     label="Search roles"
@@ -119,11 +112,7 @@ function RoleTable({ jobs, archived }: { jobs: Job[]; archived: boolean }) {
                 <thead>
                     <tr>
                         <th scope="col">Role</th>
-                        {COUNTS.map(([key, label]) => (
-                            <th key={key} scope="col" className="num">
-                                {label}
-                            </th>
-                        ))}
+                        <th scope="col">People in the running</th>
                         <th scope="col">Updated</th>
                         <th scope="col">
                             <span className="sr-only">Actions</span>
@@ -149,11 +138,9 @@ function RoleTable({ jobs, archived }: { jobs: Job[]; archived: boolean }) {
                                     )}
                                 </span>
                             </td>
-                            {COUNTS.map(([key, label]) => (
-                                <td key={key} className="num" data-label={label}>
-                                    {job.stats?.[key] ?? 0}
-                                </td>
-                            ))}
+                            <td className="roles__steps">
+                                {job.stats?.steps && <StepsBar steps={job.stats.steps} />}
+                            </td>
                             <td className="caption cell-wide">{timeAgo(job.updatedAt)}</td>
                             <td className="num cell-action">
                                 {canEdit &&

@@ -17,6 +17,7 @@ export function PageHead({
     documentTitle,
     back,
     actions,
+    inline,
     children,
 }: {
     title: ReactNode;
@@ -24,11 +25,13 @@ export function PageHead({
     documentTitle?: string;
     back?: { to: string; label: string };
     actions?: ReactNode;
+    /** The actions stay next to a short title on a phone. */
+    inline?: boolean;
     children?: ReactNode;
 }) {
     usePageTitle(documentTitle ?? (typeof title === 'string' ? title : undefined));
     return (
-        <header className="page-head">
+        <header className={`page-head ${inline ? 'page-head--inline' : ''}`}>
             <div className="page-head__text">
                 {back && (
                     <Link className="back" to={back.to}>
@@ -48,6 +51,7 @@ export function Panel({
     actions,
     flush,
     className = '',
+    id,
     children,
 }: {
     title?: ReactNode;
@@ -55,10 +59,11 @@ export function Panel({
     /** The content brings its own spacing, as lists and tables do. */
     flush?: boolean;
     className?: string;
+    id?: string;
     children: ReactNode;
 }) {
     return (
-        <section className={`panel ${className}`}>
+        <section id={id} className={`panel ${className}`}>
             {(title || actions) && (
                 <div className="panel__head">
                     <h2>{title}</h2>
@@ -84,13 +89,25 @@ export const AiLabel = ({ children = 'Written by AI' }: { children?: ReactNode }
     </Pill>
 );
 
-/** A score is a plain number. Colour would make a guess look like a verdict. */
+/** The bar is always green. Red and orange would make a guess look like a verdict. */
 export function Score({ value, large }: { value?: number | null; large?: boolean }) {
     if (value == null) return <span className="caption">Not scored</span>;
+    const score = Math.round(value);
+    if (large) {
+        return (
+            <span className="score score--lg">
+                {score}
+                <small>/100</small>
+            </span>
+        );
+    }
     return (
-        <span className={`score ${large ? 'score--lg' : ''}`}>
-            {Math.round(value)}
-            <small>/100</small>
+        <span className="score">
+            <span className="score__bar" aria-hidden>
+                <span style={{ width: `${score}%` }} />
+            </span>
+            {score}
+            <span className="sr-only"> of 100</span>
         </span>
     );
 }
@@ -108,17 +125,28 @@ export function Meter({ value, mark, label }: { value: number; mark?: number; la
     );
 }
 
-export function Avatar({ name, large }: { name: string; large?: boolean }) {
+/** One of five colours. The same name always gets the same one. */
+const tint = (name: string) =>
+    [...name].reduce((sum, letter) => sum + (letter.codePointAt(0) ?? 0), 0) % 5;
+
+export function initials(name: string) {
     const letters = name
         .split(/\s+/)
         .filter(Boolean)
         .map((word) => word[0]);
+    return [letters[0], letters.length > 1 && letters[letters.length - 1]]
+        .filter(Boolean)
+        .join('')
+        .toUpperCase();
+}
+
+export function Avatar({ name, size }: { name: string; size?: 'sm' | 'lg' }) {
     return (
-        <span className={`avatar ${large ? 'avatar--lg' : ''}`} aria-hidden>
-            {[letters[0], letters.length > 1 && letters[letters.length - 1]]
-                .filter(Boolean)
-                .join('')
-                .toUpperCase()}
+        <span
+            className={`avatar avatar--${tint(name)} ${size ? `avatar--${size}` : ''}`}
+            aria-hidden
+        >
+            {initials(name)}
         </span>
     );
 }

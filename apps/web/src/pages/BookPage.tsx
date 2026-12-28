@@ -15,7 +15,7 @@ export default function BookPage() {
     });
     usePageTitle('Choose an interview time');
     return (
-        <CompanyShell company={booking.data?.company} narrow>
+        <CompanyShell company={booking.data?.company} brand={booking.data?.brand} narrow>
             {booking.data ? (
                 <Choose bookingKey={key} booking={booking.data} />
             ) : (

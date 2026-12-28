@@ -6,7 +6,7 @@ import { extractDocumentText } from '@/modules/files/document-text';
 import { assertResumeFile, uploadFile } from '@/modules/files/file.service';
 import { Job } from '@/modules/jobs/job.model';
 import { Organization } from '@/modules/organizations/organization.model';
-import { careersSettings } from '@/modules/organizations/workspace-settings';
+import { brandOf, careersSettings } from '@/modules/organizations/workspace-settings';
 import { User } from '@/modules/auth/user.model';
 import { notifyRecruiters } from '@/modules/notifications/notification.service';
 import { AUTOMATIC, emailCandidate } from '@/modules/communications/communication.service';
@@ -43,9 +43,13 @@ export async function getCareersPage(slug: string) {
         .sort({ publishedAt: -1 })
         .limit(200)
         .lean();
+    const { headline, about, showSteps } = careersSettings(organization as any);
     return {
         name: organization.name,
-        about: careersSettings(organization as any).about,
+        headline,
+        about,
+        showSteps,
+        brand: brandOf(organization),
         roles: jobs.map(publicRole),
     };
 }
@@ -65,6 +69,7 @@ export async function getOpenRole(slug: string, jobId: string) {
         ...publicRole(job),
         company: organization.name,
         about: careersSettings(organization as any).about,
+        brand: brandOf(organization),
         description: job.description,
         requirements: job.requirements,
     };

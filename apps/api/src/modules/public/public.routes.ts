@@ -1,7 +1,7 @@
 import { Router, IRouter, type Request, type Response } from 'express';
 import * as PublicController from './public.controller';
 import { asyncHandler } from '@/middleware/errorHandler';
-import { publicFormLimiter, publicReadLimiter } from '@/middleware/rateLimiters';
+import { logoLimiter, publicFormLimiter, publicReadLimiter } from '@/middleware/rateLimiters';
 import * as Careers from '@/modules/careers/careers.service';
 import { applicationSchema } from '@/modules/careers/careers.schema';
 import * as Booking from '@/modules/interviews/booking.service';
@@ -9,6 +9,7 @@ import { chooseTimeSchema, otherTimesSchema } from '@/modules/interviews/intervi
 import * as Offers from '@/modules/offers/offer.service';
 import { acceptOfferSchema, declineOfferSchema } from '@/modules/offers/offer.schema';
 import { linkKeySchema } from '@/utils/signed-link';
+import { readLogo } from '@/modules/organizations/organization.logo';
 import { previewInvite } from '@/modules/organizations/organization.service';
 import { acceptInviteSchema } from '@/modules/organizations/organization.schema';
 
@@ -30,6 +31,16 @@ router.get(
     '/careers/:slug',
     publicReadLimiter,
     json(req => Careers.getCareersPage(req.params.slug))
+);
+router.get(
+    '/careers/:slug/logo/:version',
+    logoLimiter,
+    asyncHandler(async (req, res) => {
+        const { type, buffer } = await readLogo(req.params.slug, req.params.version);
+        // A new logo gets a new address, so this one never changes.
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.type(type).send(buffer);
+    })
 );
 router.get(
     '/careers/:slug/jobs/:jobId',

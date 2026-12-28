@@ -34,7 +34,7 @@ export function ShareRole({ job }: { job: Job }) {
     return (
         <>
             <Button icon={<Share2 size={16} />} onClick={() => setOpen(true)}>
-                {live ? 'Share' : 'Publish'}
+                <span className="icon-on-phone">{live ? 'Share link' : 'Publish'}</span>
             </Button>
             {open && (
                 <Dialog

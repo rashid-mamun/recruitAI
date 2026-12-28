@@ -5,10 +5,12 @@ import * as Radix from '@radix-ui/react-dropdown-menu';
 export function Menu({
     trigger,
     align = 'end',
+    side,
     children,
 }: {
     trigger: ReactElement;
     align?: 'start' | 'end';
+    side?: 'top';
     children: ReactNode;
 }) {
     return (
@@ -18,6 +20,7 @@ export function Menu({
                 <Radix.Content
                     className="menu"
                     align={align}
+                    side={side}
                     sideOffset={4}
                     collisionPadding={8}
                     // The menu can sit inside a clickable card, which should not open with it.

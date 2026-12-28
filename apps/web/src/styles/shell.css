@@ -4,7 +4,7 @@
 }
 
 .app--narrow {
-    --nav: 56px;
+    --nav: 60px;
 }
 
 .app main {
@@ -34,24 +34,41 @@
     z-index: 20;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 14px;
     width: var(--nav);
-    padding: 12px 8px;
-    border-right: 1px solid var(--line);
-    background: var(--panel);
+    padding: 14px 12px;
+    background: var(--deep);
+    color: var(--on-deep);
     overflow-y: auto;
 }
 
-.nav__top,
-.nav__tools {
-    display: flex;
-    align-items: center;
+.nav,
+.topbar {
+    --focus: var(--sun);
 }
 
-.nav__tools {
-    gap: 4px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--line);
+.nav .btn,
+.topbar .btn {
+    color: var(--on-deep-2);
+}
+
+.nav .btn:hover,
+.topbar .btn:hover {
+    background: var(--deep-active);
+    color: var(--on-deep);
+}
+
+.nav__top,
+.nav__foot {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.nav__foot {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid var(--deep-line);
 }
 
 .nav__workspace,
@@ -59,7 +76,7 @@
     display: flex;
     align-items: center;
     flex: 1;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
     min-height: 44px;
     padding: 4px;
@@ -72,27 +89,72 @@
 
 button.nav__workspace:hover,
 .nav__account:hover {
-    background: var(--well);
+    background: var(--deep-active);
 }
 
 .nav__account {
-    flex: none;
-    margin-top: auto;
     font-weight: 500;
 }
 
-.nav__account .caption {
-    display: block;
+.nav__logo,
+.nav__me {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 700;
 }
 
-.nav__link {
+.nav__logo {
+    border-radius: 8px;
+    object-fit: contain;
+    background: #ffffff;
+    color: #0c3b2d;
+}
+
+img.nav__logo {
+    padding: 3px;
+}
+
+.nav__me {
+    border-radius: 50%;
+    background: var(--sun);
+    color: var(--on-sun);
+}
+
+.nav__search {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 40px;
+    min-height: 38px;
     padding: 0 11px;
+    border: 1px solid var(--deep-input);
     border-radius: var(--r2);
-    color: var(--text-2);
+    background: var(--deep-raised);
+    color: var(--on-deep-2);
+}
+
+.nav__search:hover {
+    border-color: var(--deep-outline);
+}
+
+.nav__search kbd {
+    margin-left: auto;
+    font: inherit;
+    font-size: 12px;
+}
+
+.nav__link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 42px;
+    padding: 0 12px;
+    border-radius: var(--r2);
+    color: var(--on-deep-2);
     font-weight: 500;
     text-decoration: none;
 }
@@ -102,27 +164,25 @@ button.nav__workspace:hover,
 }
 
 .nav__link:hover {
-    background: var(--well);
-    color: var(--text);
+    background: var(--deep-raised);
+    color: var(--on-deep);
 }
 
 .nav__link.active {
-    background: var(--accent-soft);
-    color: var(--text);
+    background: var(--deep-active);
+    color: var(--on-deep);
 }
 
-.nav__link.active svg {
-    color: var(--accent);
-}
-
-.app--narrow .nav__name,
-.app--narrow .nav__link span {
-    display: none;
-}
-
-.app--narrow .nav__top,
-.app--narrow .nav__tools {
-    flex-direction: column;
+.nav__count {
+    min-width: 20px;
+    margin-left: auto;
+    padding: 1px 6px;
+    border-radius: 9px;
+    background: var(--sun);
+    color: var(--on-sun);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
 }
 
 .has-dot {
@@ -136,9 +196,45 @@ button.nav__workspace:hover,
     right: 7px;
     width: 9px;
     height: 9px;
-    border: 2px solid var(--panel);
     border-radius: 50%;
-    background: var(--danger);
+    background: var(--dot);
+}
+
+/* Only icons: when the person asks for it, and on a tablet. */
+.app--narrow .nav .nav__name,
+.app--narrow .nav__link > span,
+.app--narrow .nav__search > span,
+.app--narrow .nav__search kbd {
+    display: none;
+}
+
+.app--narrow .nav {
+    padding-inline: 6px;
+}
+
+.app--narrow .nav__top,
+.app--narrow .nav__foot {
+    flex-direction: column;
+}
+
+.app--narrow .nav__workspace,
+.app--narrow .nav__account {
+    flex: none;
+}
+
+.app--narrow .nav__link,
+.app--narrow .nav__search {
+    justify-content: center;
+    padding: 0;
+}
+
+.app--narrow .nav__count {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 17px;
+    padding: 0 4px;
+    font-size: 11px;
 }
 
 .topbar,
@@ -147,38 +243,12 @@ button.nav__workspace:hover,
 }
 
 @media (max-width: 1023px) {
-    .app {
-        --nav: 56px;
-    }
-
     .app main {
         padding: 20px 20px 40px;
     }
 
-    .nav {
-        padding-inline: 5px;
-    }
-
-    .nav__fold,
-    .nav .nav__name,
-    .nav .nav__link span {
-        display: none;
-    }
-
-    .nav__top,
-    .nav__tools {
-        flex-direction: column;
-    }
-
     .nav__link {
-        justify-content: center;
         min-height: 44px;
-        padding: 0;
-    }
-
-    .nav__workspace,
-    .nav__account {
-        justify-content: center;
     }
 }
 
@@ -208,10 +278,10 @@ button.nav__workspace:hover,
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        height: 52px;
-        padding: 0 8px 0 12px;
-        border-bottom: 1px solid var(--line);
-        background: var(--panel);
+        height: 56px;
+        padding: 0 8px 0 16px;
+        background: var(--deep);
+        color: var(--on-deep);
     }
 
     .bottombar {

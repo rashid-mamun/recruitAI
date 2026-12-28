@@ -2,6 +2,7 @@ import {
     cloneElement,
     forwardRef,
     useId,
+    useRef,
     useState,
     type InputHTMLAttributes,
     type ReactElement,
@@ -10,6 +11,7 @@ import {
     type TextareaHTMLAttributes,
 } from 'react';
 import { Search, X } from 'lucide-react';
+import { Button } from './Button';
 
 /** Label, help text and error for one control, wired up for screen readers. */
 export function Field({
@@ -112,6 +114,29 @@ export function Checkbox({
     );
 }
 
+/** A filter that is on or off. A cross shows how to clear it. */
+export const OnOff = ({
+    on,
+    onChange,
+    icon,
+    children,
+}: {
+    on: boolean;
+    onChange: (on: boolean) => void;
+    icon?: ReactNode;
+    children: ReactNode;
+}) => (
+    <button
+        type="button"
+        className="toggle toggle--on-off"
+        aria-pressed={on}
+        onClick={() => onChange(!on)}
+    >
+        {on ? <X size={16} aria-hidden /> : icon}
+        {children}
+    </button>
+);
+
 /** Options shown as buttons, for short lists where seeing every choice helps. */
 export function Toggles<T extends string>({
     label,
@@ -199,6 +224,48 @@ export function TagInput({
 }
 
 /** Choose a file by clicking or dropping. */
+/** A button that asks for a file, where a whole drop area is too much. */
+export function FilePick({
+    accept,
+    busy,
+    icon,
+    variant = 'link',
+    onFile,
+    children,
+}: {
+    accept: string;
+    busy?: boolean;
+    icon?: ReactNode;
+    variant?: 'link' | 'secondary';
+    onFile: (file: File) => void;
+    children: ReactNode;
+}) {
+    const input = useRef<HTMLInputElement>(null);
+    return (
+        <>
+            <input
+                ref={input}
+                type="file"
+                accept={accept}
+                hidden
+                onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (file) onFile(file);
+                }}
+            />
+            <Button
+                variant={variant}
+                icon={icon}
+                busy={busy}
+                onClick={() => input.current?.click()}
+            >
+                {children}
+            </Button>
+        </>
+    );
+}
+
 export function FileDrop({
     accept,
     title,

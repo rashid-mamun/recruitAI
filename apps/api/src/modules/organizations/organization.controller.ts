@@ -1,6 +1,8 @@
 import type { Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { recordAuditLog } from '@/modules/audit/audit.service';
+import { withLogo } from './workspace-settings';
+import * as Logo from './organization.logo';
 import * as OrganizationService from './organization.service';
 import { getAuthUser } from '@/utils/tenant';
 import { handleStripeWebhook } from './billing.service';
@@ -9,6 +11,7 @@ import {
     billingCheckoutSchema,
     inviteMemberSchema,
     updateMemberSchema,
+    logoSchema,
     updateOrganizationSchema,
 } from './organization.schema';
 
@@ -22,7 +25,7 @@ export const getCurrentOrganization = asyncHandler(async (req: Request, res: Res
     const userId = (req as any).user?.userId || (req as any).user?.id;
     const organizationId = (req as any).user?.organizationId;
     const organization = await OrganizationService.getOrganizationForUser(userId, organizationId);
-    res.json({ success: true, data: organization });
+    res.json({ success: true, data: withLogo(organization) });
 });
 
 export const updateOrganization = asyncHandler(async (req: Request, res: Response) => {
@@ -41,7 +44,34 @@ export const updateOrganization = asyncHandler(async (req: Request, res: Respons
         before: { name: before },
         after: { name: organization.name, ...(dto.careers ? { careers: dto.careers } : {}) },
     });
-    res.json({ success: true, data: organization });
+    res.json({ success: true, data: withLogo(organization) });
+});
+
+export const saveLogo = asyncHandler(async (req: Request, res: Response) => {
+    const { userId, organizationId } = getAuthUser(req);
+    const { contentBase64 } = logoSchema.parse(req.body);
+    const organization = await Logo.saveLogo(userId!, organizationId!, contentBase64);
+    await recordAuditLog({
+        req,
+        action: 'organization.updated',
+        resourceType: 'organization',
+        resourceId: organizationId,
+        after: { logo: 'changed' },
+    });
+    res.json({ success: true, data: withLogo(organization) });
+});
+
+export const removeLogo = asyncHandler(async (req: Request, res: Response) => {
+    const { userId, organizationId } = getAuthUser(req);
+    const organization = await Logo.removeLogo(userId!, organizationId!);
+    await recordAuditLog({
+        req,
+        action: 'organization.updated',
+        resourceType: 'organization',
+        resourceId: organizationId,
+        after: { logo: 'removed' },
+    });
+    res.json({ success: true, data: withLogo(organization) });
 });
 
 export const listMembers = asyncHandler(async (req: Request, res: Response) => {

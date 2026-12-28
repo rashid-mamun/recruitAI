@@ -4,7 +4,7 @@ import { careersSettingsSchema } from './workspace-settings';
 export const updateOrganizationSchema = z
     .object({
         name: z.string().trim().min(2, 'Name is too short').max(120, 'Name is too long'),
-        careers: careersSettingsSchema,
+        careers: careersSettingsSchema.partial(),
         /** The last part of the careers page address. */
         slug: z
             .string()
@@ -17,6 +17,8 @@ export const updateOrganizationSchema = z
     })
     .partial()
     .refine(value => value.name || value.careers || value.slug, 'Nothing to change');
+
+export const logoSchema = z.object({ contentBase64: z.string().min(1).max(1_500_000) });
 
 export const inviteMemberSchema = z.object({
     email: z.string().email(),

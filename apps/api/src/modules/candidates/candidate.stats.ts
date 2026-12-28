@@ -16,8 +16,31 @@ const REACHED: CandidateStatus[] = [
 ];
 
 /** Roles that have not been deleted. */
-export async function liveJobIds(organizationId?: string): Promise<mongoose.Types.ObjectId[]> {
-    return Job.distinct('_id', { ...organizationFilter(organizationId), deletedAt: null });
+export async function liveJobIds(
+    organizationId?: string,
+    extra: { status?: 'active' } = {}
+): Promise<mongoose.Types.ObjectId[]> {
+    return Job.distinct('_id', {
+        ...organizationFilter(organizationId),
+        ...extra,
+        deletedAt: null,
+    });
+}
+
+export const WAITING_LONG_DAYS = 7;
+
+/** People someone still has to act on, who have been in one stage for this many days. */
+export function waitingSince(days: number) {
+    const before = { $lte: new Date(Date.now() - days * 24 * 60 * 60 * 1000) };
+    return {
+        status: { $nin: ['hired', 'rejected', 'not_interested'] },
+        // People added before stages were tracked have no `stageSince`.
+        $or: [
+            { stageSince: before },
+            { stageSince: null, lastActivityAt: before },
+            { stageSince: null, lastActivityAt: null, createdAt: before },
+        ],
+    };
 }
 
 export class StageCounts {
@@ -41,6 +64,16 @@ export class StageCounts {
 
     get contacted(): number {
         return this.in(...REACHED);
+    }
+
+    /** How far the people still in the running are. Each is in one of these. */
+    get steps() {
+        return {
+            new: this.in('new', 'sourced', 'scored'),
+            talking: this.in('contacted', 'responded', 'interested'),
+            interview: this.in('scheduling'),
+            hired: this.in('hired'),
+        };
     }
 
     get avgScore(): number | null {

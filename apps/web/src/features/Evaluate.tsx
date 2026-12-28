@@ -15,6 +15,7 @@ import {
     saveDecision,
 } from '@/services/api';
 import {
+    Avatar,
     AiLabel,
     Button,
     Checkbox,
@@ -140,7 +141,10 @@ export function Evaluate({ jobId }: { jobId: string }) {
                                                     }
                                                     onChange={() => toggle(person._id)}
                                                 >
-                                                    {person.name}
+                                                    <span className="person-link">
+                                                        <Avatar name={person.name} size="sm" />
+                                                        {person.name}
+                                                    </span>
                                                 </Checkbox>
                                             </span>
                                             {done ? (
@@ -213,9 +217,15 @@ function Comparison({ data, order }: { data: CandidateComparison; order: string[
                             <th scope="col">Skill</th>
                             {people.map(({ candidate }) => (
                                 <th scope="col" key={candidate._id}>
-                                    <Link className="cell-link" to={`/candidates/${candidate._id}`}>
-                                        {candidate.name}
-                                    </Link>
+                                    <span className="person-link">
+                                        <Avatar name={candidate.name} size="sm" />
+                                        <Link
+                                            className="cell-link"
+                                            to={`/candidates/${candidate._id}`}
+                                        >
+                                            {candidate.name}
+                                        </Link>
+                                    </span>
                                 </th>
                             ))}
                         </tr>
@@ -323,21 +333,29 @@ function Comparison({ data, order }: { data: CandidateComparison; order: string[
 export function SkillScore({
     item,
     onEdit,
+    bare,
 }: {
     item: EvaluationCompetencyScore;
+    /** The score itself is already next to it. */
+    bare?: boolean;
     onEdit?: () => void;
 }) {
     const changed = item.humanOverrideScore != null;
+    const edit = (
+        <button type="button" className="link-btn small" onClick={onEdit}>
+            {bare ? 'Change the score' : 'Change'}
+        </button>
+    );
     return (
         <div className="stack stack--4">
             <div className="row">
-                <Score value={item.humanOverrideScore ?? item.score} />
-                {changed && <span className="caption">was {Math.round(item.score)}</span>}
-                {onEdit && (
-                    <button type="button" className="link-btn small" onClick={onEdit}>
-                        Change
-                    </button>
+                {!bare && <Score value={item.humanOverrideScore ?? item.score} />}
+                {changed && (
+                    <span className="caption">
+                        {bare ? 'Changed by a person, was' : 'was'} {Math.round(item.score)}
+                    </span>
                 )}
+                {onEdit && !bare && edit}
             </div>
             <p className="small">{changed ? item.humanOverrideReason : item.rationale}</p>
             {item.evidence.length > 0 && (
@@ -352,6 +370,7 @@ export function SkillScore({
                     </ul>
                 </details>
             )}
+            {onEdit && bare && <div>{edit}</div>}
         </div>
     );
 }

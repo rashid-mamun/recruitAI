@@ -1,42 +1,56 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { CompanyLogo } from '@/features/CompanyLogo';
 import { ApiError } from '@/services/api';
-import { Avatar, Button, Empty, Loading } from '@/ui';
+import { Button, Empty, Loading } from '@/ui';
+import type { Brand } from '@/types';
+import { brandStyle } from '@/utils/brand';
 
 /** Pages a candidate opens. The company comes first, not RecruitAI. */
 export function CompanyShell({
     company,
+    brand,
     home,
     narrow,
+    top,
     children,
 }: {
     company?: string;
+    brand?: Brand | null;
     /** The company's careers page. */
     home?: string;
     narrow?: boolean;
+    /** Goes under the name, in the colour of the company. */
+    top?: ReactNode;
     children: ReactNode;
 }) {
     const name = company && (
         <>
-            <Avatar name={company} />
+            <CompanyLogo name={company} logo={brand?.logo} />
             {company}
         </>
     );
     return (
-        <div className={`site site--company ${narrow ? 'site--narrow' : ''}`}>
-            <header className="site__head">
-                {home && name ? (
-                    <Link to={home} className="brand">
-                        {name}
-                    </Link>
-                ) : (
-                    <span className="brand">{name}</span>
-                )}
+        <div
+            className={`site site--company ${narrow ? 'site--narrow' : ''}`}
+            style={brand ? brandStyle(brand.colour) : undefined}
+        >
+            <header className="company-top">
+                <div className="site__head">
+                    {home && name ? (
+                        <Link to={home} className="brand">
+                            {name}
+                        </Link>
+                    ) : (
+                        <span className="brand">{name}</span>
+                    )}
+                </div>
+                {top}
             </header>
             <main>{children}</main>
             <footer className="site__foot">
                 <span>
-                    Hiring with <Link to="/home">RecruitAI</Link>
+                    {company && `${company}. `}Hiring with <Link to="/home">RecruitAI</Link>
                 </span>
                 <Link to="/privacy">Privacy</Link>
             </footer>

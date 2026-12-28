@@ -61,6 +61,7 @@ export async function listJobs(query: JobQueryDto, organizationId?: string) {
                 interested: stages.in('interested'),
                 scheduling: stages.in('scheduling'),
                 hired: stages.in('hired'),
+                steps: stages.steps,
                 topScore: stages.topScore,
                 avgScore: stages.avgScore,
             },

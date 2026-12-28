@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
     DndContext,
     DragOverlay,
+    MeasuringStrategy,
     MouseSensor,
     TouchSensor,
     useDraggable,
@@ -10,25 +11,26 @@ import {
     useSensor,
     useSensors,
 } from '@dnd-kit/core';
-import { Ellipsis, Star } from 'lucide-react';
+import { CalendarDays, Clock, Ellipsis, Star } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PHONE, useMedia } from '@/hooks/useMedia';
 import { useQueryParams } from '@/hooks/useQueryParams';
 import { getJobCandidates } from '@/services/api';
 import {
+    Avatar,
     Button,
     Empty,
     IconButton,
     Loaded,
+    OnOff,
     Panel,
     Score,
     SearchInput,
-    Select,
     StagePill,
     Toggles,
 } from '@/ui';
-import { timeAgo } from '@/utils/dates';
-import { normalizeStage, STAGES, longWait } from '@/utils/stages';
+import { soon, timeAgo } from '@/utils/dates';
+import { daysInStage, isClosed, longWait, normalizeStage, STAGES } from '@/utils/stages';
 import { AddCandidatesButton } from './AddCandidates';
 import { CandidatePreview } from './CandidatePreview';
 import { StageMenu } from './StageMenu';
@@ -40,6 +42,9 @@ const VIEWS = [
     ['table', 'Table'],
 ] as const;
 
+/** From here a match is worth a message. The Today page uses the same number. */
+const STRONG = 70;
+
 /** Someone added moments ago whose score is still being worked out. */
 const awaitingScore = (person: Candidate) =>
     !person.score && Date.now() - new Date(person.createdAt).getTime() < 2 * 60_000;
@@ -50,6 +55,8 @@ export function Pipeline({ jobId }: { jobId: string }) {
     const [search, setSearch] = useState('');
     const view = params.get('view') === 'table' ? 'table' : 'board';
     const openId = params.get('person');
+    const onlyWaiting = params.has('waiting');
+    const onlyStrong = params.has('strong');
     const people = useQuery({
         queryKey: ['job-candidates', jobId],
         queryFn: () => getJobCandidates(jobId),
@@ -74,10 +81,14 @@ export function Pipeline({ jobId }: { jobId: string }) {
                     );
                 }
                 const text = search.trim().toLowerCase();
-                const shown = all.filter((person) =>
-                    `${person.name} ${person.headline} ${person.email ?? ''} ${person.skills.join(' ')}`
-                        .toLowerCase()
-                        .includes(text),
+                const late = all.filter((person) => longWait(person)).length;
+                const shown = all.filter(
+                    (person) =>
+                        (!onlyWaiting || longWait(person)) &&
+                        (!onlyStrong || (person.score?.value ?? 0) >= STRONG) &&
+                        `${person.name} ${person.headline} ${person.email ?? ''} ${person.skills.join(' ')}`
+                            .toLowerCase()
+                            .includes(text),
                 );
                 const opened = all.find((person) => person._id === openId);
                 return (
@@ -88,15 +99,33 @@ export function Pipeline({ jobId }: { jobId: string }) {
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
                             />
+                            {(late > 0 || onlyWaiting) && (
+                                <OnOff
+                                    on={onlyWaiting}
+                                    icon={<Clock size={16} aria-hidden />}
+                                    onChange={(on) => setParams({ waiting: on ? '1' : null })}
+                                >
+                                    Waiting too long: {late}
+                                </OnOff>
+                            )}
+                            <OnOff
+                                on={onlyStrong}
+                                onChange={(on) => setParams({ strong: on ? '1' : null })}
+                            >
+                                Score {STRONG} or more
+                            </OnOff>
                             {!phone && (
-                                <Toggles
-                                    label="View"
-                                    value={view}
-                                    options={VIEWS}
-                                    onChange={(next) =>
-                                        setParams({ view: next === 'board' ? null : next })
-                                    }
-                                />
+                                <div className="filters__end">
+                                    {' '}
+                                    <Toggles
+                                        label="View"
+                                        value={view}
+                                        options={VIEWS}
+                                        onChange={(next) =>
+                                            setParams({ view: next === 'board' ? null : next })
+                                        }
+                                    />
+                                </div>
                             )}
                         </div>
                         {phone ? (
@@ -144,6 +173,16 @@ function Board({ people, onOpen }: ListProps) {
     const move = useMoveStage();
     const groups = useByStage(people);
     const [dragging, setDragging] = useState<Candidate>();
+    const [closedOpen, setClosedOpen] = useState(false);
+    const column = (stage: (typeof STAGES)[number]) => (
+        <Column
+            key={stage.key}
+            stage={stage}
+            people={groups.get(stage.key)!}
+            onOpen={onOpen}
+            canDrag={canEdit}
+        />
+    );
     // A short movement or a hold starts a drag, so a click still opens the card.
     const sensors = useSensors(
         useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -152,6 +191,8 @@ function Board({ people, onOpen }: ListProps) {
     return (
         <DndContext
             sensors={sensors}
+            // Columns change width during a drag.
+            measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
             onDragStart={({ active }) =>
                 setDragging(people.find((person) => person._id === active.id))
             }
@@ -162,16 +203,18 @@ function Board({ people, onOpen }: ListProps) {
                 setDragging(undefined);
             }}
         >
-            <div className="board" tabIndex={0} role="region" aria-label="Candidates by stage">
-                {STAGES.map((stage) => (
-                    <Column
-                        key={stage.key}
-                        stage={stage}
-                        people={groups.get(stage.key)!}
-                        onOpen={onOpen}
-                        canDrag={canEdit}
-                    />
-                ))}
+            <div className="stack stack--12">
+                <div className="board" tabIndex={0} role="region" aria-label="Candidates by stage">
+                    {STAGES.filter((stage) => !isClosed(stage.key)).map(column)}
+                </div>
+                <Closed
+                    groups={groups}
+                    dragging={Boolean(dragging)}
+                    open={closedOpen}
+                    onOpen={setClosedOpen}
+                >
+                    {STAGES.filter((stage) => isClosed(stage.key)).map(column)}
+                </Closed>
             </div>
             <DragOverlay dropAnimation={null}>
                 {dragging && (
@@ -184,7 +227,59 @@ function Board({ people, onOpen }: ListProps) {
     );
 }
 
+/** People who are out. They stay folded away, and open as places to drop a card. */
+function Closed({
+    groups,
+    dragging,
+    open,
+    onOpen,
+    children,
+}: {
+    groups: Map<CandidateStatus, Candidate[]>;
+    dragging: boolean;
+    open: boolean;
+    onOpen: (open: boolean) => void;
+    children: ReactNode;
+}) {
+    const said = groups.get('not_interested')!.length;
+    const rejected = groups.get('rejected')!.length;
+    const total = said + rejected;
+    return (
+        <>
+            <div className="closed-row">
+                <h2>Closed</h2>
+                <span className="caption">
+                    {total === 0
+                        ? 'Nobody yet'
+                        : `${total} ${total === 1 ? 'person' : 'people'}: ${[
+                              said && `${said} not interested`,
+                              rejected && `${rejected} rejected`,
+                          ]
+                              .filter(Boolean)
+                              .join(', ')}`}
+                </span>
+                {total > 0 && (
+                    <Button variant="quiet" aria-expanded={open} onClick={() => onOpen(!open)}>
+                        {open ? 'Hide' : 'Show'}
+                    </Button>
+                )}
+            </div>
+            {(open || dragging) && <div className="closed-drops">{children}</div>}
+        </>
+    );
+}
+
 const COLUMN_STEP = 40;
+
+const STAGE_COLOURS: Partial<Record<CandidateStatus, string>> = {
+    new: '#a9b5ae',
+    scored: '#a9b5ae',
+    contacted: '#6d9fd4',
+    responded: '#e2a647',
+    interested: '#e2a647',
+    scheduling: '#2f6fb5',
+    hired: 'var(--accent)',
+};
 
 function Column({
     stage,
@@ -200,9 +295,19 @@ function Column({
     const { setNodeRef, isOver } = useDroppable({ id: stage.key });
     const [limit, setLimit] = useState(COLUMN_STEP);
     return (
-        <section ref={setNodeRef} className={`column ${isOver ? 'column--over' : ''}`}>
+        <section
+            ref={setNodeRef}
+            className={[
+                'column',
+                isOver && 'column--over',
+                people.length === 0 && !isClosed(stage.key) && 'column--empty',
+            ]
+                .filter(Boolean)
+                .join(' ')}
+            style={{ '--stage': STAGE_COLOURS[stage.key] } as CSSProperties}
+        >
             <h2 className="column__head">
-                {stage.label} <span className="count">{people.length}</span>
+                <span>{stage.label}</span> <span className="muted">{people.length}</span>
             </h2>
             <ul className="column__list">
                 {people.slice(0, limit).map((person) => (
@@ -238,8 +343,7 @@ function Card({
             onClick={() => onOpen(person)}
             {...listeners}
         >
-            <CardText person={person} button />
-            {canDrag && <MoveButton person={person} />}
+            <CardText person={person} button canMove={canDrag} />
         </li>
     );
 }
@@ -259,28 +363,67 @@ const MoveButton = ({ person }: { person: Candidate }) => (
 );
 
 /** `button` gives keyboard users the same way in as a click on the card. */
-function CardText({ person, button }: { person: Candidate; button?: boolean }) {
+function CardText({
+    person,
+    button,
+    canMove,
+}: {
+    person: Candidate;
+    button?: boolean;
+    canMove?: boolean;
+}) {
     const name = (
         <>
             {person.name}
             {person.starred && <Star size={12} className="star" aria-label="Starred" />}
         </>
     );
+    const about = person.headline || person.currentTitle;
     return (
-        <div className="grow stack stack--4">
-            {button ? (
-                <button type="button" className="card__name">
-                    {name}
-                </button>
-            ) : (
-                <span className="card__name">{name}</span>
+        <>
+            <div className="card__top">
+                <Avatar name={person.name} size="sm" />
+                {button ? (
+                    <button type="button" className="card__name">
+                        {name}
+                    </button>
+                ) : (
+                    <span className="card__name">{name}</span>
+                )}
+                {canMove && <MoveButton person={person} />}
+            </div>
+            {about && <span className="caption clamp-2">{about}</span>}
+            {person.nextInterview && !isClosed(person.status) && (
+                <span className="card__plan">
+                    <CalendarDays size={14} aria-hidden />
+                    {person.nextInterview.scheduledAt
+                        ? soon(person.nextInterview.scheduledAt)
+                        : 'Time not chosen'}
+                </span>
             )}
-            <span className="caption clamp-2">{person.headline || person.currentTitle}</span>
-            <span className="row caption">
-                {awaitingScore(person) ? 'Scoring…' : <Score value={person.score?.value} />}
-                {longWait(person) && <span>{longWait(person)} days here</span>}
-            </span>
-        </div>
+            <div className="card__foot">
+                <Wait person={person} />
+                {awaitingScore(person) ? (
+                    <span className="caption">Scoring…</span>
+                ) : (
+                    <Score value={person.score?.value} />
+                )}
+            </div>
+        </>
+    );
+}
+
+function Wait({ person }: { person: Candidate }) {
+    const days = daysInStage(person);
+    return (
+        <span
+            className={`card__wait ${longWait(person) ? 'card__wait--long' : ''}`}
+            title="Time in this stage"
+        >
+            <Clock size={13} aria-hidden />
+            {days < 1 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'}`}
+            <span className="sr-only"> in this stage</span>
+        </span>
     );
 }
 
@@ -291,28 +434,54 @@ function StageList({ people, onOpen }: ListProps) {
     const filled = STAGES.find((stage) => groups.get(stage.key)!.length > 0);
     const stage = (params.get('stage') ?? filled?.key ?? 'new') as CandidateStatus;
     const shown = groups.get(stage) ?? [];
+    const next = STAGES[STAGES.findIndex((item) => item.key === stage) + 1];
+    const nextCount = next && groups.get(next.key)!.length;
+    const chips = useRef<HTMLDivElement>(null);
+    const show = (key: CandidateStatus) => setParams({ stage: key });
+
+    useEffect(() => {
+        const row = chips.current;
+        const chip = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+        if (row && chip) row.scrollTo({ left: chip.offsetLeft - row.offsetLeft - 16 });
+    }, [stage]);
+
     return (
         <div className="stack stack--12">
-            <Select
-                aria-label="Stage"
-                value={stage}
-                onChange={(event) => setParams({ stage: event.target.value })}
-                options={STAGES.map((item) => [
-                    item.key,
-                    `${item.label} (${groups.get(item.key)!.length})`,
-                ])}
-            />
+            <div className="stage-chips" role="group" aria-label="Stage" ref={chips}>
+                {STAGES.map((item) => (
+                    <button
+                        key={item.key}
+                        type="button"
+                        className="toggle"
+                        aria-pressed={item.key === stage}
+                        onClick={() => show(item.key)}
+                    >
+                        {item.label} {groups.get(item.key)!.length}
+                    </button>
+                ))}
+            </div>
             {shown.length === 0 ? (
                 <Empty title="Nobody is at this stage" />
             ) : (
                 <ul className="stack stack--8">
                     {shown.map((person) => (
                         <li key={person._id} className="card" onClick={() => onOpen(person)}>
-                            <CardText person={person} button />
-                            {canEdit && <MoveButton person={person} />}
+                            <CardText person={person} button canMove={canEdit} />
                         </li>
                     ))}
                 </ul>
+            )}
+            {next && (
+                <button
+                    type="button"
+                    className="next-stage"
+                    onClick={() => {
+                        show(next.key);
+                        chips.current?.scrollIntoView({ block: 'nearest' });
+                    }}
+                >
+                    Next stage: {next.label}, {nextCount} {nextCount === 1 ? 'person' : 'people'}
+                </button>
             )}
         </div>
     );

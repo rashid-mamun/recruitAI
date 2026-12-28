@@ -2,6 +2,7 @@ import { Offer, type IOffer } from './offer.model';
 import { Candidate } from '@/modules/candidates/candidate.model';
 import { Job } from '@/modules/jobs/job.model';
 import { Organization } from '@/modules/organizations/organization.model';
+import { brandOf } from '@/modules/organizations/workspace-settings';
 import { User } from '@/modules/auth/user.model';
 import { HiringDecision } from '@/modules/decisions/hiring-decision.model';
 import {
@@ -195,11 +196,16 @@ export async function viewOffer(key: string) {
     const offer = await findByKey(key);
     const [candidate, organization] = await Promise.all([
         Candidate.findById(offer.candidateId).select('name').lean(),
-        Organization.findById(offer.organizationId).select('name').lean(),
+        Organization.findById(offer.organizationId).select('name slug settings').lean(),
     ]);
     if (!candidate) throw new AppError('This link does not work any more.', 404, 'OFFER_NOT_FOUND');
     const state = isExpired(offer) ? 'expired' : offer.status;
-    const base = { state, company: organization?.name ?? '', title: offer.title };
+    const base = {
+        state,
+        company: organization?.name ?? '',
+        brand: organization && brandOf(organization),
+        title: offer.title,
+    };
     // The terms of a withdrawn or expired offer no longer stand, so they are not shown.
     if (state === 'withdrawn' || state === 'expired') return base;
     return {

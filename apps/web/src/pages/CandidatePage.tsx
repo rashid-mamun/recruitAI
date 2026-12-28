@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -13,36 +13,32 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { Conversation, RejectionReminder, ReplyDialog } from '@/features/Conversation';
+import { Conversation, RejectionReminder } from '@/features/Conversation';
 import { EditCandidate } from '@/features/EditCandidate';
-import { OverrideDialog, RECOMMENDATIONS, SkillScore } from '@/features/Evaluate';
 import { InterviewForm } from '@/features/InterviewForm';
 import { InterviewRow } from '@/features/InterviewRow';
+import { Match } from '@/features/Match';
+import { NextStep } from '@/features/NextStep';
 import { Offers } from '@/features/Offers';
-import { ScoreReasons } from '@/features/ScoreReasons';
+import { Resume } from '@/features/Resume';
 import { StageMenu } from '@/features/StageMenu';
+import { StageTrack } from '@/features/StageTrack';
 import { TeamNotes } from '@/features/TeamNotes';
+import { Timeline } from '@/features/Timeline';
 import { useMedia } from '@/hooks/useMedia';
 import { useTab } from '@/hooks/useQueryParams';
-import { useTask } from '@/hooks/useTask';
 import {
-    createReport,
     deleteCandidate,
     downloadCandidateData,
-    downloadFile,
     downloadReport,
-    evaluateCandidate,
     getCandidate,
     getDuplicates,
-    getEvaluations,
-    getFiles,
     getInterviews,
     getJob,
     getReports,
+    getTimeline,
     mergeCandidate,
-    scoreCandidate,
     updateCandidate,
-    uploadResume,
 } from '@/services/api';
 import {
     Avatar,
@@ -50,18 +46,13 @@ import {
     Dialog,
     Empty,
     Field,
-    FileDrop,
     IconButton,
     Loaded,
     Menu,
     MenuItem,
     MenuLine,
-    Meter,
     PageHead,
     Panel,
-    Pill,
-    Score,
-    StagePill,
     Tabs,
     TagInput,
     Textarea,
@@ -70,18 +61,21 @@ import {
 } from '@/ui';
 import { shortDate } from '@/utils/dates';
 import { sourceLabel } from '@/utils/sources';
-import { longWait, stageLabel } from '@/utils/stages';
-import type { Candidate, EvaluationCompetencyScore } from '@/types';
+import { stageLabel } from '@/utils/stages';
+import type { Candidate } from '@/types';
 
-type TabKey = 'summary' | 'conversation' | 'interviews' | 'offer' | 'notes' | 'details';
+const ALL_TABS = ['summary', 'conversation', 'interviews', 'offer', 'notes'] as const;
+type TabKey = (typeof ALL_TABS)[number];
 const TAB_LABELS: Record<TabKey, string> = {
-    summary: 'Summary',
+    summary: 'Overview',
     conversation: 'Conversation',
     interviews: 'Interviews',
     offer: 'Offer',
     notes: 'Notes',
-    details: 'Details',
 };
+
+const useTimeline = (id: string) =>
+    useQuery({ queryKey: ['timeline', id], queryFn: () => getTimeline(id) });
 
 export default function CandidatePage() {
     const { candidateId = '' } = useParams();
@@ -101,9 +95,14 @@ function Profile({ person }: { person: Candidate }) {
         'interviews',
         ...(canEdit ? ['offer' as const] : []),
         'notes',
-        ...(wide ? [] : ['details' as const]),
     ];
     const [tab, setTab] = useTab(keys);
+    const tabs = useRef<HTMLDivElement>(null);
+    /** From a button above the tabs, so the tab has to come into view. */
+    const openTab = (next: TabKey) => {
+        setTab(next);
+        tabs.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
     const job = useQuery({
         queryKey: ['job', person.jobId],
         queryFn: () => getJob(person.jobId),
@@ -111,25 +110,42 @@ function Profile({ person }: { person: Candidate }) {
     const star = useMutation({
         mutationFn: () => updateCandidate(person._id, { starred: !person.starred }),
     });
-    const details = <Details person={person} />;
-    const waiting = longWait(person);
+    const timeline = useTimeline(person._id);
+    const about = [person.headline || person.currentTitle, person.location].filter(Boolean);
+    const aside = <Aside person={person} />;
 
     return (
         <>
             <PageHead
                 documentTitle={person.name}
                 title={
-                    <span className="row">
-                        <Avatar name={person.name} large />
-                        <span>{person.name}</span>
-                        {canEdit && (
-                            <IconButton
-                                label={person.starred ? 'Remove star' : 'Star'}
-                                aria-pressed={Boolean(person.starred)}
-                                icon={<Star size={18} className={person.starred ? 'star' : ''} />}
-                                onClick={() => star.mutate()}
-                            />
-                        )}
+                    <span className="person-head">
+                        <Avatar name={person.name} size="lg" />
+                        <span className="grow">
+                            <span className="row">
+                                <span>{person.name}</span>
+                                {canEdit ? (
+                                    <IconButton
+                                        label={person.starred ? 'Remove star' : 'Star'}
+                                        aria-pressed={Boolean(person.starred)}
+                                        icon={
+                                            <Star
+                                                size={20}
+                                                className={person.starred ? 'star' : ''}
+                                            />
+                                        }
+                                        onClick={() => star.mutate()}
+                                    />
+                                ) : (
+                                    person.starred && (
+                                        <Star size={18} className="star" aria-label="Starred" />
+                                    )
+                                )}
+                            </span>
+                            {about.length > 0 && (
+                                <span className="person-head__about">{about.join('. ')}</span>
+                            )}
+                        </span>
                     </span>
                 }
                 back={
@@ -137,19 +153,15 @@ function Profile({ person }: { person: Candidate }) {
                         ? { to: '/interviews', label: 'Interviews' }
                         : { to: `/jobs/${person.jobId}`, label: job.data?.title ?? 'Role' }
                 }
-                actions={canEdit && <Actions person={person} tab={tab} onTab={setTab} />}
-            >
-                <p>
-                    {person.headline || person.currentTitle}{' '}
-                    {waiting && (
-                        <Pill tone="warn">
-                            {waiting} days in {stageLabel(person.status)}
-                        </Pill>
-                    )}
-                </p>
-            </PageHead>
+                inline
+                actions={canEdit && <Actions person={person} onTab={setTab} />}
+            />
+            <StageTrack person={person} timeline={timeline.data} canMove={canEdit} />
+            {canEdit && timeline.data && (
+                <NextStep person={person} timeline={timeline.data} onTab={openTab} />
+            )}
             <div className={wide ? 'profile' : ''}>
-                <div>
+                <div ref={tabs} className="profile__main">
                     {canEdit && person.status === 'rejected' && (
                         <RejectionReminder person={person} />
                     )}
@@ -159,7 +171,12 @@ function Profile({ person }: { person: Candidate }) {
                         onChange={setTab}
                         tabs={keys.map((key) => [key, TAB_LABELS[key]] as const)}
                     >
-                        {tab === 'summary' && <Summary person={person} />}
+                        {tab === 'summary' && (
+                            <div className="stack stack--20">
+                                <Overview person={person} />
+                                {!wide && aside}
+                            </div>
+                        )}
                         {tab === 'conversation' && <Conversation person={person} />}
                         {tab === 'interviews' && <Interviews person={person} />}
                         {tab === 'offer' && <Offers person={person} />}
@@ -169,32 +186,18 @@ function Profile({ person }: { person: Candidate }) {
                                 <TeamNotes type="candidate" id={person._id} />
                             </div>
                         )}
-                        {tab === 'details' && details}
                     </Tabs>
                 </div>
-                {wide && (
-                    <aside className="stack" aria-label="Details">
-                        {details}
-                    </aside>
-                )}
+                {wide && <aside aria-label="Resume and contact">{aside}</aside>}
             </div>
         </>
     );
 }
 
-/** The button that matters at each stage comes first. */
-function Actions({
-    person,
-    tab,
-    onTab,
-}: {
-    person: Candidate;
-    tab: TabKey;
-    onTab: (tab: TabKey) => void;
-}) {
+function Actions({ person, onTab }: { person: Candidate; onTab: (tab: TabKey) => void }) {
     const confirm = useConfirm();
     const navigate = useNavigate();
-    const [open, setOpen] = useState<'edit' | 'interview' | 'merge' | 'reply'>();
+    const [open, setOpen] = useState<'edit' | 'interview' | 'merge'>();
     const remove = useMutation({
         mutationFn: () => deleteCandidate(person._id),
         onSuccess: () => {
@@ -204,40 +207,31 @@ function Actions({
     });
     const exportData = useMutation({ mutationFn: () => downloadCandidateData(person._id) });
     const over = ['hired', 'rejected', 'not_interested'].includes(person.status);
-    const early = ['new', 'sourced', 'scored', 'contacted'].includes(person.status);
 
     return (
         <>
-            {person.status === 'contacted' && (
-                <Button variant="primary" onClick={() => setOpen('reply')}>
-                    Log a reply
-                </Button>
-            )}
-            {early && person.status !== 'contacted' && tab !== 'conversation' && (
-                <Button variant="primary" onClick={() => onTab('conversation')}>
-                    Contact
-                </Button>
-            )}
-            {!early && !over && (
-                <Button variant="primary" onClick={() => setOpen('interview')}>
-                    Plan interview
-                </Button>
-            )}
             <StageMenu
                 person={person}
                 trigger={
-                    <Button>
-                        <StagePill status={person.status} />
-                        <span className="sr-only">Change stage</span>
+                    <Button className="not-phone">
+                        Stage: {stageLabel(person.status)}
                         <ChevronDown size={14} aria-hidden />
                     </Button>
                 }
             />
-            <Menu trigger={<IconButton label="More actions" icon={<Ellipsis size={18} />} />}>
+            <Menu
+                trigger={
+                    <IconButton
+                        variant="secondary"
+                        label="More actions"
+                        icon={<Ellipsis size={18} />}
+                    />
+                }
+            >
                 <MenuItem icon={<Pencil size={16} />} onSelect={() => setOpen('edit')}>
                     Edit details
                 </MenuItem>
-                {early && !over && (
+                {!over && (
                     <MenuItem icon={<Plus size={16} />} onSelect={() => setOpen('interview')}>
                         Plan interview
                     </MenuItem>
@@ -269,7 +263,6 @@ function Actions({
                     Delete
                 </MenuItem>
             </Menu>
-            {open === 'reply' && <ReplyDialog person={person} onClose={() => setOpen(undefined)} />}
             {open === 'edit' && (
                 <EditCandidate person={person} onClose={() => setOpen(undefined)} />
             )}
@@ -344,199 +337,82 @@ function Duplicates({ person, onClose }: { person: Candidate; onClose: () => voi
     );
 }
 
-function Summary({ person }: { person: Candidate }) {
+function Overview({ person }: { person: Candidate }) {
     const { canEdit, isInterviewer } = useAuth();
-    const task = useTask(() => toast.success('The match score is ready.'));
-    const score = useMutation({
-        mutationFn: () => scoreCandidate(person._id),
-        onSuccess: ({ taskId }) => task.start(taskId),
-    });
+    const [, setTab] = useTab(ALL_TABS);
+    const job = useQuery({ queryKey: ['job', person.jobId], queryFn: () => getJob(person.jobId) });
+    const timeline = useTimeline(person._id);
     return (
-        <div className="stack">
-            <Panel
-                title="Match"
-                actions={
-                    canEdit && (
-                        <Button
-                            size="sm"
-                            busy={score.isPending || task.running}
-                            onClick={() => score.mutate()}
-                        >
-                            {person.score ? 'Score again' : 'Score now'}
-                        </Button>
-                    )
-                }
-            >
-                <ScoreReasons score={person.score} />
-            </Panel>
+        <div className="stack stack--20">
+            <Match person={person} jobTitle={job.data?.title} />
             {typeof person.sourceDetails?.message === 'string' && person.sourceDetails.message && (
                 <Panel title="Message with the application">
                     <p className="prewrap">{person.sourceDetails.message}</p>
                 </Panel>
             )}
-            {!isInterviewer && <Evaluation person={person} />}
-            <Panel title="Background">
-                <div className="stack">
-                    {person.summary && <p className="prewrap">{person.summary}</p>}
-                    {person.experience && (
-                        <div>
-                            <h3>Experience</h3>
-                            <p className="prewrap">{person.experience}</p>
-                        </div>
-                    )}
-                    {person.skills.length > 0 && (
-                        <ul className="chips" aria-label="Skills">
-                            {person.skills.map((skill) => (
-                                <li key={skill} className="chip">
-                                    {skill}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    {!person.summary && !person.experience && !person.skills.length && (
-                        <p className="muted">Upload a resume or edit the details to add this.</p>
-                    )}
-                </div>
-            </Panel>
+            {timeline.data && (
+                <Timeline
+                    timeline={timeline.data}
+                    name={person.name}
+                    onNote={canEdit || isInterviewer ? () => setTab('notes') : undefined}
+                />
+            )}
+            {(person.summary || person.experience || person.skills.length > 0) && (
+                <Panel title="Background">
+                    <div className="stack">
+                        {person.summary && <p className="prewrap">{person.summary}</p>}
+                        {person.experience && (
+                            <div>
+                                <h3>Experience</h3>
+                                <p className="prewrap">{person.experience}</p>
+                            </div>
+                        )}
+                        {person.skills.length > 0 && (
+                            <ul className="chips" aria-label="Skills">
+                                {person.skills.map((skill) => (
+                                    <li key={skill} className="chip">
+                                        {skill}
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </Panel>
+            )}
             {!isInterviewer && <Reports person={person} />}
         </div>
     );
 }
 
-function Evaluation({ person }: { person: Candidate }) {
-    const { canEdit } = useAuth();
-    const [editing, setEditing] = useState<EvaluationCompetencyScore>();
-    const evaluations = useQuery({
-        queryKey: ['evaluations', person.jobId],
-        queryFn: () => getEvaluations(person.jobId),
-    });
-    const evaluate = useMutation({
-        mutationFn: () => evaluateCandidate(person.jobId, person._id),
-        onSuccess: () => toast.success('Scorecard filled in. Please check it.'),
-    });
-    const evaluation = evaluations.data?.find((item) => item.candidateId === person._id);
-    return (
-        <Panel
-            title="Scorecard"
-            flush
-            actions={
-                canEdit && (
-                    <Button size="sm" busy={evaluate.isPending} onClick={() => evaluate.mutate()}>
-                        {evaluation ? 'Update scores' : 'Fill in'}
-                    </Button>
-                )
-            }
-        >
-            <Loaded query={evaluations} rows={3}>
-                {() =>
-                    !evaluation ? (
-                        <Empty compact title="Not filled in yet">
-                            Scores each skill of the role from the resume and interviews, for you to
-                            check.
-                        </Empty>
-                    ) : (
-                        <>
-                            <div className="panel__body row row--between row--wrap">
-                                <Score value={evaluation.overallScore} large />
-                                <span className="row row--wrap">
-                                    <span>{RECOMMENDATIONS[evaluation.recommendation]}</span>
-                                    {evaluation.reviewStatus === 'reviewed' ? (
-                                        <Pill tone="good">Checked by a person</Pill>
-                                    ) : (
-                                        <Pill tone="ai">Not checked yet</Pill>
-                                    )}
-                                </span>
-                            </div>
-                            <ul className="list list--top">
-                                {evaluation.competencyScores.map((item) => (
-                                    <li key={item.competencyId} className="panel__body">
-                                        <div className="skill-line">
-                                            <h3>{item.name}</h3>
-                                            <Meter
-                                                value={item.humanOverrideScore ?? item.score}
-                                                label={item.name}
-                                            />
-                                        </div>
-                                        <SkillScore
-                                            item={item}
-                                            onEdit={canEdit ? () => setEditing(item) : undefined}
-                                        />
-                                    </li>
-                                ))}
-                            </ul>
-                            {editing && (
-                                <OverrideDialog
-                                    evaluation={evaluation}
-                                    item={editing}
-                                    name={person.name}
-                                    onClose={() => setEditing(undefined)}
-                                />
-                            )}
-                        </>
-                    )
-                }
-            </Loaded>
-        </Panel>
-    );
-}
-
+/** Reports made for this person. The button to make one is with the scores. */
 function Reports({ person }: { person: Candidate }) {
-    const { canEdit } = useAuth();
     const reports = useQuery({
         queryKey: ['reports', person._id],
         queryFn: () => getReports(person._id),
     });
-    const create = useMutation({
-        mutationFn: () => createReport(person._id),
-        onSuccess: () => toast.success('Report created.'),
-    });
     const download = useMutation({ mutationFn: downloadReport });
+    if (!reports.data?.length) return null;
     return (
-        <Panel
-            title="Reports"
-            flush
-            actions={
-                canEdit && (
-                    <Button size="sm" busy={create.isPending} onClick={() => create.mutate()}>
-                        Create report
-                    </Button>
-                )
-            }
-        >
-            <Loaded query={reports} rows={2}>
-                {(items) =>
-                    items.length === 0 ? (
-                        <Empty compact title="No reports yet">
-                            A PDF with the scores, evidence and risks, to share with a hiring
-                            manager.
-                        </Empty>
-                    ) : (
-                        <ul className="list">
-                            {items.map((item) => (
-                                <li key={item._id} className="list__row">
-                                    <FileText size={18} aria-hidden />
-                                    <span className="grow">
-                                        {item.title}
-                                        <span className="caption block">
-                                            {shortDate(item.createdAt)}
-                                        </span>
-                                    </span>
-                                    <Button
-                                        size="sm"
-                                        busy={
-                                            download.isPending &&
-                                            download.variables._id === item._id
-                                        }
-                                        onClick={() => download.mutate(item)}
-                                    >
-                                        PDF
-                                    </Button>
-                                </li>
-                            ))}
-                        </ul>
-                    )
-                }
-            </Loaded>
+        <Panel title="Reports" flush>
+            <ul className="list">
+                {reports.data.map((item) => (
+                    <li key={item._id} className="list__row">
+                        <FileText size={18} aria-hidden />
+                        <span className="grow">
+                            {item.title}
+                            <span className="caption block">{shortDate(item.createdAt)}</span>
+                        </span>
+                        <Button
+                            size="sm"
+                            aria-label={`Download ${item.title} as PDF`}
+                            busy={download.isPending && download.variables._id === item._id}
+                            onClick={() => download.mutate(item)}
+                        >
+                            PDF
+                        </Button>
+                    </li>
+                ))}
+            </ul>
         </Panel>
     );
 }
@@ -611,21 +487,13 @@ function OwnNotes({ person }: { person: Candidate }) {
 
 const CONSENT = { unknown: 'Not recorded', granted: 'Agreed', withdrawn: 'Withdrew' };
 
-function Details({ person }: { person: Candidate }) {
+/** Next to every tab on a wide screen, and below the overview on others. */
+function Aside({ person }: { person: Candidate }) {
     const { canEdit } = useAuth();
-    const files = useQuery({
-        queryKey: ['files', 'candidate', person._id],
-        queryFn: () => getFiles('candidate', person._id),
-    });
-    const upload = useMutation({
-        mutationFn: (file: File) => uploadResume(person._id, file),
-        onSuccess: () => toast.success('Resume saved.'),
-    });
-    const download = useMutation({ mutationFn: downloadFile });
+    const [editing, setEditing] = useState(false);
     const tags = useMutation({
         mutationFn: (next: string[]) => updateCandidate(person._id, { tags: next }),
     });
-    const resumes = (files.data ?? []).filter((file) => file.kind === 'resume');
     const facts: Array<[string, ReactNode]> = [
         ['Email', person.email && <a href={`mailto:${person.email}`}>{person.email}</a>],
         ['Phone', person.phone && <a href={`tel:${person.phone}`}>{person.phone}</a>],
@@ -637,17 +505,23 @@ function Details({ person }: { person: Candidate }) {
         ['Source', person.source && sourceLabel(person.source)],
         ['Consent', CONSENT[person.consentStatus ?? 'unknown']],
     ];
-    const history: Array<[string, string | undefined]> = [
-        ['Added', person.createdAt],
-        ['Applied', person.appliedAt ?? undefined],
-        ['Scored', person.scoredAt],
-        ['Contacted', person.contactedAt],
-        ['Replied', person.respondedAt],
-        ['Hired', person.hiredAt],
-    ];
     return (
-        <div className="stack">
-            <Panel title="Contact">
+        <div className="stack stack--20">
+            <Resume person={person} canEdit={canEdit} />
+            <Panel
+                title="Contact"
+                actions={
+                    canEdit && (
+                        <Button
+                            variant="link"
+                            aria-label="Edit details"
+                            onClick={() => setEditing(true)}
+                        >
+                            Edit
+                        </Button>
+                    )
+                }
+            >
                 <dl className="facts">
                     {facts.map(
                         ([label, value]) =>
@@ -660,61 +534,27 @@ function Details({ person }: { person: Candidate }) {
                     )}
                 </dl>
             </Panel>
-            <Panel title="Resume">
-                <div className="stack stack--12">
-                    {resumes.map((file) => (
-                        <div key={file._id} className="row">
-                            <FileText size={16} aria-hidden />
-                            <span className="grow truncate" title={file.filename}>
-                                {file.filename}
-                            </span>
-                            <IconButton
-                                size="sm"
-                                label={`Download ${file.filename}`}
-                                icon={<Download size={16} />}
-                                busy={download.isPending && download.variables._id === file._id}
-                                onClick={() => download.mutate(file)}
-                            />
-                        </div>
-                    ))}
+            {(canEdit || Boolean(person.tags?.length)) && (
+                <Panel title="Tags">
                     {canEdit ? (
-                        <FileDrop
-                            accept=".pdf,.docx,.txt"
-                            title={resumes.length ? 'Upload newer resume' : 'Upload resume'}
-                            hint="PDF, Word or text, up to 5 MB."
-                            busy={upload.isPending}
-                            onFile={(file) => upload.mutate(file)}
+                        <TagInput
+                            aria-label="Add a tag"
+                            placeholder="Add a tag"
+                            value={person.tags ?? []}
+                            onChange={(next) => tags.mutate(next)}
                         />
                     ) : (
-                        resumes.length === 0 && <p className="muted">No resume.</p>
-                    )}
-                </div>
-            </Panel>
-            <Panel title="Tags">
-                {canEdit ? (
-                    <TagInput
-                        aria-label="Add a tag"
-                        placeholder="Add a tag"
-                        value={person.tags ?? []}
-                        onChange={(next) => tags.mutate(next)}
-                    />
-                ) : (
-                    <p className="muted">{person.tags?.join(', ') || 'No tags.'}</p>
-                )}
-            </Panel>
-            <Panel title="History">
-                <ol className="stack stack--8">
-                    {history.map(
-                        ([label, date]) =>
-                            date && (
-                                <li key={label} className="row row--between">
-                                    <span>{label}</span>
-                                    <span className="caption">{shortDate(date)}</span>
+                        <ul className="chips">
+                            {person.tags?.map((tag) => (
+                                <li key={tag} className="chip">
+                                    {tag}
                                 </li>
-                            ),
+                            ))}
+                        </ul>
                     )}
-                </ol>
-            </Panel>
+                </Panel>
+            )}
+            {editing && <EditCandidate person={person} onClose={() => setEditing(false)} />}
         </div>
     );
 }

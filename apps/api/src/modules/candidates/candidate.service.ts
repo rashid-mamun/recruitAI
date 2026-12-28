@@ -2,7 +2,8 @@ import mongoose from 'mongoose';
 import { Candidate } from './candidate.model';
 import { Message } from './message.model';
 import { Job } from '@/modules/jobs/job.model';
-import { liveJobIds } from './candidate.stats';
+import { liveJobIds, waitingSince } from './candidate.stats';
+import { withNextInterview } from './candidate.board';
 import { scoringQueue, outreachQueue } from '@/queues';
 import { createTask } from '@/modules/tasks/task.service';
 import { cacheGet, cacheDel, CacheKeys } from '@/config/redis';
@@ -63,6 +64,7 @@ export async function listCandidates(
 
     const [candidates, total] = await Promise.all([
         Candidate.find(filter)
+            .select('-resumeText')
             .sort(sortQuery)
             .skip((page - 1) * limit)
             .limit(limit)
@@ -71,7 +73,7 @@ export async function listCandidates(
     ]);
 
     const result: PaginatedResponse<ICandidate> = {
-        data: candidates as unknown as ICandidate[],
+        data: (await withNextInterview(candidates)) as unknown as ICandidate[],
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
 
@@ -86,13 +88,21 @@ export async function listAllCandidates(
     organizationId?: string
 ): Promise<PaginatedResponse<ICandidate>> {
     const { page, limit, jobId, status, minScore, maxScore, search, sort } = query;
+    const { appliedDays, waitingDays } = query;
 
     const filter: Record<string, unknown> = { ...organizationFilter(organizationId) };
 
     // Candidates of a deleted role stay stored but leave the lists.
     filter.jobId = jobId
         ? new mongoose.Types.ObjectId(jobId)
-        : { $in: await liveJobIds(organizationId) };
+        : { $in: await liveJobIds(organizationId, waitingDays ? { status: 'active' } : {}) };
+    // Kept apart from the rest, because the search and the stage filter use the same keys.
+    const all: Record<string, unknown>[] = [];
+    if (waitingDays) all.push(waitingSince(waitingDays));
+    if (appliedDays) {
+        all.push({ appliedAt: { $gte: new Date(Date.now() - appliedDays * 24 * 60 * 60 * 1000) } });
+    }
+    if (all.length) filter.$and = all;
     if (status) {
         const statuses = status
             .split(',')
@@ -138,6 +148,7 @@ export async function listAllCandidates(
 
     const [candidates, total] = await Promise.all([
         Candidate.find(filter)
+            .select('-resumeText')
             .sort(sortQuery)
             .skip((page - 1) * limit)
             .limit(limit)

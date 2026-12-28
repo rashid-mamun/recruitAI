@@ -13,14 +13,25 @@ export interface User {
         slug: string;
         plan: 'free' | 'pro' | 'enterprise';
         status: 'active' | 'suspended';
+        /** Where the logo is, if there is one. */
+        logo?: string | null;
         settings?: { careers?: Partial<CareersSettings> };
     } | null;
 }
 
 /** What the public careers page of a workspace shows and does. */
 export interface CareersSettings {
+    headline: string;
     about: string;
+    colour: string;
+    showSteps: boolean;
     confirmApplications: boolean;
+}
+
+/** How a company looks on the pages candidates open. */
+export interface Brand {
+    colour: string;
+    logo: string | null;
 }
 
 export interface Organization {
@@ -104,6 +115,7 @@ export interface Job {
         interested?: number;
         scheduling?: number;
         hired?: number;
+        steps?: RoleSteps;
         topScore?: number | null;
         avgScore?: number | null;
     };
@@ -157,6 +169,8 @@ export interface Candidate {
     score?: CandidateScore;
     /** When they came into their current stage. */
     stageSince?: string;
+    /** Only in lists. No time means the candidate has not chosen one. */
+    nextInterview?: { _id: string; scheduledAt: string | null } | null;
     /** Set when they applied on the careers page. */
     appliedAt?: string | null;
     scoredAt?: string;
@@ -435,6 +449,45 @@ export interface Message {
     createdAt: string;
 }
 
+export interface TimelineEvent {
+    id: string;
+    kind:
+        | 'added'
+        | 'applied'
+        | 'match'
+        | 'message'
+        | 'reply'
+        | 'email'
+        | 'automatic_email'
+        | 'email_failed'
+        | 'stage'
+        | 'note'
+        | 'interview_planned'
+        | 'interview_held'
+        | 'interview_cancelled'
+        | 'scorecard'
+        | 'scorecard_checked'
+        | 'offer_sent'
+        | 'offer_accepted'
+        | 'offer_declined'
+        | 'offer_withdrawn';
+    at: string;
+    text?: string;
+    by?: string;
+    stage?: CandidateStatus;
+    score?: number;
+    byAi?: boolean;
+    when?: string | null;
+}
+
+export interface CandidateTimeline {
+    /** Newest first. */
+    events: TimelineEvent[];
+    stages: Partial<Record<CandidateStatus, string>>;
+    /** The stage a closed person was in before. */
+    closedFrom: CandidateStatus | null;
+}
+
 // ─── Notification ────
 export interface AppNotification {
     _id: string;
@@ -522,12 +575,16 @@ export interface OpenRoleSummary {
 
 export interface CareersInfo {
     name: string;
+    headline: string;
     about: string;
+    showSteps: boolean;
+    brand: Brand;
     roles: OpenRoleSummary[];
 }
 
 export interface OpenRole extends OpenRoleSummary {
     company: string;
+    brand: Brand;
     about: string;
     description: string;
     requirements: string[];
@@ -536,6 +593,7 @@ export interface OpenRole extends OpenRoleSummary {
 export interface Booking {
     state: 'open' | 'planned' | 'closed';
     company: string;
+    brand: Brand | null;
     role: string;
     candidateName: string;
     durationMinutes: number;
@@ -548,6 +606,7 @@ export interface Booking {
 export interface OfferView {
     state: 'open' | 'accepted' | 'declined' | 'withdrawn' | 'expired';
     company: string;
+    brand: Brand | null;
     title: string;
     salary?: string;
     startDate?: string | null;
@@ -608,22 +667,38 @@ export interface Clash {
 type TodayPerson = Pick<
     Candidate,
     '_id' | 'name' | 'jobId' | 'status' | 'currentTitle' | 'lastActivityAt' | 'createdAt'
-> & { score?: { value: number } };
+> & { jobTitle: string | null; score?: { value: number } };
 
-export interface TodayGroup {
-    items: TodayPerson[];
+export interface TodayGroup<T = TodayPerson> {
+    items: T[];
     total: number;
+}
+
+/** How far the people still in the running are. Each is in one of these. */
+export type RoleSteps = Record<'new' | 'talking' | 'interview' | 'hired', number>;
+
+export interface TodayRole {
+    _id: string;
+    title: string;
+    people: number;
+    steps: RoleSteps;
+    waitingLong: number;
 }
 
 export interface TodayData {
     interviews: Interview[];
-    toReview: Interview[];
+    toReview: Array<Interview & { candidateScore?: number | null }>;
+    toReviewTotal: number;
     reviews: Review[];
     /** Interviewers do not get the rest. */
     toSend?: TodayGroup;
-    replied?: TodayGroup;
+    /** People waiting for an answer, longest first. */
+    replied?: TodayGroup<TodayPerson & { reply: string | null; repliedAt: string }>;
     toContact?: TodayGroup;
     waiting?: TodayGroup;
+    newApplications?: number;
+    waitingLong?: number;
+    roles?: { items: TodayRole[]; total: number };
     setup?: { roles: number; candidates: number };
 }
 

@@ -13,7 +13,7 @@ import type { Interview } from '@/types';
 const VIEWS = [
     ['upcoming', 'Coming up'],
     ['unscheduled', 'No time yet'],
-    ['review', 'Ready to review'],
+    ['review', 'To review'],
     ['past', 'Past'],
 ] as const;
 type View = (typeof VIEWS)[number][0];
@@ -48,7 +48,7 @@ export default function InterviewsPage() {
 
     return (
         <>
-            <PageHead title="Interviews" actions={plan} />
+            <PageHead title="Interviews" inline actions={plan} />
             <div className="filters">
                 <Toggles
                     label="Show interviews"

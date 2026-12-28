@@ -3,6 +3,7 @@ import { findClashes, markScheduling } from './interview.service';
 import { Candidate } from '@/modules/candidates/candidate.model';
 import { Job } from '@/modules/jobs/job.model';
 import { Organization } from '@/modules/organizations/organization.model';
+import { brandOf } from '@/modules/organizations/workspace-settings';
 import { User } from '@/modules/auth/user.model';
 import {
     assertMayContact,
@@ -102,7 +103,7 @@ export async function viewBooking(key: string) {
     const [candidate, job, organization] = await Promise.all([
         Candidate.findById(interview.candidateId).select('name').lean(),
         Job.findById(interview.jobId).select('title').lean(),
-        Organization.findById(interview.organizationId).select('name').lean(),
+        Organization.findById(interview.organizationId).select('name slug settings').lean(),
     ]);
     if (!candidate || !job) {
         throw new AppError('This link does not work any more.', 404, 'BOOKING_NOT_FOUND');
@@ -118,6 +119,7 @@ export async function viewBooking(key: string) {
     return {
         state: planned ? 'planned' : isOpen(interview) ? 'open' : 'closed',
         company: organization?.name ?? '',
+        brand: organization && brandOf(organization),
         role: job.title,
         candidateName: candidate.name,
         durationMinutes: interview.durationMinutes || 60,

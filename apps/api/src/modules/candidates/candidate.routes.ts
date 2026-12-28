@@ -69,6 +69,7 @@ router.post('/candidates', CandidateController.createCandidate);
 router.post('/candidates/read-resume', CandidateController.readResume);
 router.get('/candidates.csv', CandidateController.exportCandidatesCsv);
 router.post('/jobs/:jobId/candidates/import', CandidateController.importCandidates);
+router.get('/candidates/:id/timeline', CandidateController.timeline);
 router.get('/candidates/:id/duplicates', CandidateController.listDuplicates);
 router.post('/candidates/:id/merge', CandidateController.mergeCandidate);
 router.get('/candidates/:id/export', CandidateController.exportCandidate);

@@ -39,8 +39,8 @@ ol {
 }
 
 h1 {
-    font-size: 24px;
-    line-height: 1.25;
+    font-size: 28px;
+    line-height: 1.2;
     font-weight: 600;
     letter-spacing: -0.01em;
 }
@@ -176,6 +176,10 @@ main:focus {
     gap: 12px;
 }
 
+.stack--20 {
+    gap: 20px;
+}
+
 .stack--24 {
     gap: 24px;
 }
@@ -210,7 +214,32 @@ main:focus {
     gap: 16px;
 }
 
+.only-phone {
+    display: none;
+}
+
 @media (max-width: 639px) {
+    .not-phone {
+        display: none !important;
+    }
+
+    .only-phone {
+        display: revert;
+    }
+
+    /* The icon says enough here, and screen readers still get the words. */
+    .icon-on-phone {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    h1 {
+        font-size: 23px;
+    }
+
     .grid-2 {
         grid-template-columns: minmax(0, 1fr);
     }

@@ -47,7 +47,7 @@ export default function ApplyPage() {
     }
     const { title, company, location, type, description, requirements, about } = role.data;
     return (
-        <CompanyShell company={company} home={home}>
+        <CompanyShell company={company} brand={role.data.brand} home={home}>
             <div className="apply">
                 <article className="stack stack--24">
                     <header className="stack stack--8">

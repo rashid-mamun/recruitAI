@@ -9,7 +9,7 @@ import type { AppNotification } from '@/types';
 
 const KEY = ['notifications'];
 
-export function Notifications() {
+export function Notifications({ side }: { side?: 'top' }) {
     const navigate = useNavigate();
     const { data: items = [] } = useQuery({
         queryKey: KEY,
@@ -33,6 +33,7 @@ export function Notifications() {
 
     return (
         <Menu
+            side={side}
             trigger={
                 <IconButton
                     label={unread ? `Notifications, ${unread} new` : 'Notifications'}

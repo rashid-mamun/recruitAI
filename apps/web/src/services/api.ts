@@ -7,6 +7,7 @@ import type {
     Candidate,
     CandidateComparison,
     CandidateReport,
+    CandidateTimeline,
     CareersInfo,
     CareersSettings,
     Clash,
@@ -266,6 +267,10 @@ export interface CandidateFilters {
     jobId?: string;
     status?: string;
     minScore?: number;
+    /** Applied themselves in the last so many days. */
+    appliedDays?: number;
+    /** In one stage for at least so many days. */
+    waitingDays?: number;
     search?: string;
     sort?: string;
     page?: number;
@@ -320,6 +325,7 @@ export const importCandidates = (
 export const updateCandidate = (id: string, dto: Record<string, unknown>) =>
     patch<Candidate>(`/api/candidates/${id}`, dto);
 export const deleteCandidate = (id: string) => remove(`/api/candidates/${id}`);
+export const getTimeline = (id: string) => get<CandidateTimeline>(`/api/candidates/${id}/timeline`);
 export const getDuplicates = (id: string) => get<Candidate[]>(`/api/candidates/${id}/duplicates`);
 export const mergeCandidate = (id: string, duplicateCandidateId: string) =>
     post<Candidate>(`/api/candidates/${id}/merge`, { duplicateCandidateId });
@@ -355,6 +361,10 @@ export const uploadResume = async (candidateId: string, file: File) =>
         },
         UPLOAD_TIMEOUT,
     );
+export const readFile = (file: FileAsset) =>
+    api
+        .get<Blob>(`/api/files/${file._id}/download`, { responseType: 'blob', timeout: 120_000 })
+        .then((r) => r.data);
 export const getFiles = (ownerType: FileAsset['ownerType'], ownerId: string) =>
     get<FileAsset[]>('/api/files', { ownerType, ownerId });
 export const downloadFile = (file: FileAsset) =>
@@ -526,8 +536,14 @@ export const getMyWorkspaces = () =>
     get<{ memberships: Array<Membership & { organization: Organization | null }> }>(
         '/api/organizations',
     ).then((result) => result.memberships);
-export const updateWorkspace = (dto: { name?: string; slug?: string; careers?: CareersSettings }) =>
-    patch<Organization>('/api/organizations/current', dto);
+export const updateWorkspace = (dto: {
+    name?: string;
+    slug?: string;
+    careers?: Partial<CareersSettings>;
+}) => patch<Organization>('/api/organizations/current', dto);
+export const saveLogo = (contentBase64: string) =>
+    put<Organization>('/api/organizations/current/logo', { contentBase64 });
+export const removeLogo = () => remove('/api/organizations/current/logo');
 export const getMembers = () => get<Membership[]>('/api/organizations/current/members');
 export const inviteMember = (dto: { email: string; role: Membership['role'] }) =>
     post<Membership & { inviteUrl: string; emailSent: boolean }>(

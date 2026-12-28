@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { recordAuditLog } from '@/modules/audit/audit.service';
 import * as CandidateService from './candidate.service';
+import { getTimeline } from './candidate.timeline';
 import * as CandidateIntake from './candidate.intake';
 import { candidatesCsv } from './candidate.export';
 import {
@@ -103,6 +104,16 @@ export const getById = asyncHandler(async (req: Request, res: Response) => {
         getAuthUser(req).organizationId
     );
     res.json({ success: true, data: candidate });
+});
+
+export const timeline = asyncHandler(async (req: Request, res: Response) => {
+    const { organizationId, userId, workspaceRole } = getAuthUser(req);
+    const data = await getTimeline(req.params.id, {
+        organizationId: organizationId!,
+        userId: userId!,
+        role: workspaceRole,
+    });
+    res.json({ success: true, data });
 });
 
 export const listDuplicates = asyncHandler(async (req: Request, res: Response) => {

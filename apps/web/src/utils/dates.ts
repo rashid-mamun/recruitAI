@@ -36,8 +36,13 @@ export const daysSince = (value: When) =>
 
 const dayKey = (value: When) => new Date(value).toDateString();
 
+export const longDay = format({ weekday: 'long', day: 'numeric', month: 'long' });
+export const dayMonth = format({ day: 'numeric', month: 'short' });
+export const weekday = format({ weekday: 'short' });
+const shortDay = format({ weekday: 'short', day: 'numeric', month: 'short' });
+
 /** Today, Tomorrow or the date. */
-export function dayLabel(value: When): string {
+export function dayLabel(value: When, length: 'long' | 'short' = 'long'): string {
     const day = dayKey(value);
     const now = new Date();
     const shifted = (days: number) =>
@@ -45,8 +50,12 @@ export function dayLabel(value: When): string {
     if (day === shifted(0)) return 'Today';
     if (day === shifted(1)) return 'Tomorrow';
     if (day === shifted(-1)) return 'Yesterday';
-    return format({ weekday: 'long', day: 'numeric', month: 'long' })(value);
+    return length === 'long' ? longDay(value) : shortDay(value);
 }
+
+/** A moment in the days ahead, short enough for a card. */
+export const soon = (value: When) =>
+    `${daysSince(value) >= -6 ? weekday(value) : shortDay(value)}, ${time(value)}`;
 
 export function timeAgo(value: When): string {
     const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60_000);

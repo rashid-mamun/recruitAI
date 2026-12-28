@@ -35,7 +35,11 @@ export function FindCandidates({ job }: { job: Job }) {
                 onClick={() => setOpen(true)}
                 aria-live="polite"
             >
-                {task.running ? `Searching ${task.progress}%` : 'Find candidates'}
+                {task.running ? (
+                    `Searching ${task.progress}%`
+                ) : (
+                    <span className="icon-on-phone">Find candidates</span>
+                )}
             </Button>
             {open && (
                 <Dialog

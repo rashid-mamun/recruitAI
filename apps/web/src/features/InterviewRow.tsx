@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Pill, type Tone } from '@/ui';
+import { Avatar, Pill, type Tone } from '@/ui';
 import { dateTime, time } from '@/utils/dates';
 import type { Interview, InterviewStatus } from '@/types';
 
@@ -50,6 +50,7 @@ export function InterviewRow({
     return (
         <Link className="list__row interview-row" to={`/interviews/${interview._id}`}>
             {onlyTime && <span className="strong list__time">{when}</span>}
+            {!hidePerson && interview.candidateName && <Avatar name={interview.candidateName} />}
             <span className="grow">
                 <span className="strong">
                     {hidePerson ? interview.title : (interview.candidateName ?? interview.title)}

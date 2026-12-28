@@ -11,6 +11,12 @@ import { ShareRole } from '@/features/ShareRole';
 import { useTab } from '@/hooks/useQueryParams';
 import { getJob } from '@/services/api';
 import { Loaded, PageHead, Pill, Tabs } from '@/ui';
+import { daysSince } from '@/utils/dates';
+
+function openFor(since: string) {
+    const days = daysSince(since);
+    return days < 1 ? 'Opened today' : `Open for ${days} ${days === 1 ? 'day' : 'days'}`;
+}
 
 const TABS = ['pipeline', 'evaluate', 'brief'] as const;
 
@@ -26,7 +32,16 @@ export default function RolePage() {
             {(role) => (
                 <>
                     <PageHead
-                        title={role.title}
+                        title={
+                            <span className="row row--wrap title-row">
+                                {role.title}
+                                <Pill tone={role.status === 'active' ? 'good' : 'warn'}>
+                                    {{ active: 'Open', paused: 'Paused' }[role.status as string] ??
+                                        'Closed'}
+                                </Pill>
+                            </span>
+                        }
+                        documentTitle={role.title}
                         back={{ to: '/jobs', label: 'Roles' }}
                         actions={
                             canEdit && (
@@ -40,15 +55,14 @@ export default function RolePage() {
                         }
                     >
                         <p>
-                            {role.location}{' '}
-                            {role.status !== 'active' && (
-                                <Pill tone="warn">
-                                    {role.status === 'paused' ? 'Paused' : 'Closed'}
-                                </Pill>
-                            )}
-                            {role.status === 'active' && role.isPublic && (
-                                <Pill tone="good">Public</Pill>
-                            )}
+                            {[
+                                role.location,
+                                role.status === 'active' && openFor(role.createdAt),
+                                role.status === 'active' && role.isPublic && 'On your careers page',
+                            ]
+                                .filter(Boolean)
+                                .join('. ')}
+                            .
                         </p>
                     </PageHead>
                     <Tabs

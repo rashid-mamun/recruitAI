@@ -1,3 +1,4 @@
+import { withLogo } from '@/modules/organizations/workspace-settings';
 import jwt from 'jsonwebtoken';
 import axios from 'axios';
 import crypto from 'crypto';
@@ -78,7 +79,7 @@ function formatUserResponse(user: any, organization?: IOrganization | null): Use
         role: user.role,
         needsVerification: needsVerification(user),
         defaultOrganizationId: user.defaultOrganizationId?.toString?.() ?? null,
-        organization: organization ?? null,
+        organization: withLogo(organization),
     };
 }
 

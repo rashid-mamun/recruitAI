@@ -30,6 +30,15 @@ export const publicReadLimiter = rateLimit({
     },
 });
 
+/** Counted apart from the pages, so a picture never uses up someone's chance to read them. */
+export const logoLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 600,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: skipInTest,
+});
+
 export const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 60,

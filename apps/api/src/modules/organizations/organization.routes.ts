@@ -7,6 +7,8 @@ const router: ExpressRouter = Router();
 router.get('/organizations', OrganizationController.listMyOrganizations);
 router.get('/organizations/current', OrganizationController.getCurrentOrganization);
 router.patch('/organizations/current', OrganizationController.updateOrganization);
+router.put('/organizations/current/logo', OrganizationController.saveLogo);
+router.delete('/organizations/current/logo', OrganizationController.removeLogo);
 router.get('/organizations/current/members', OrganizationController.listMembers);
 router.post(
     '/organizations/current/invites',

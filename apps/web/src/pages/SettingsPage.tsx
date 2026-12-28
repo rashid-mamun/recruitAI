@@ -5,6 +5,7 @@ import { Ellipsis, Plus } from 'lucide-react';
 import { setTheme, useTheme, type ThemeChoice } from '@/app/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { ScorecardFields, scorecardProblem } from '@/features/ScorecardFields';
+import { CareersLook } from '@/features/CareersLook';
 import { CopyLink } from '@/features/CopyLink';
 import { careersUrl } from '@/features/ShareRole';
 import { useMemberName } from '@/features/TeamNotes';
@@ -15,7 +16,6 @@ import {
     getBilling,
     getEmailTemplates,
     getIntegrations,
-    getJobs,
     getMembers,
     getScorecardTemplates,
     inviteMember,
@@ -30,6 +30,7 @@ import {
 } from '@/services/api';
 import { requestPasswordReset } from '@/services/auth';
 import {
+    Avatar,
     Button,
     ButtonLink,
     Checkbox,
@@ -235,19 +236,16 @@ function Workspace() {
 
 function Careers() {
     const { user, canManage, reload } = useAuth();
-    const saved = user?.organization?.settings?.careers;
     const savedSlug = user?.organization?.slug ?? '';
+    const savedConfirms = user?.organization?.settings?.careers?.confirmApplications ?? true;
     const [slug, setSlug] = useState(savedSlug);
-    const [about, setAbout] = useState(saved?.about ?? '');
-    const [confirms, setConfirms] = useState(saved?.confirmApplications ?? true);
+    const [confirms, setConfirms] = useState(savedConfirms);
     const integrations = useQuery({ queryKey: ['integrations'], queryFn: getIntegrations });
-    const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => getJobs() });
-    const open = jobs.data?.filter((job) => job.isPublic && job.status === 'active').length;
     const save = useMutation({
         mutationFn: async () => {
             await updateWorkspace({
                 slug: slug.trim(),
-                careers: { about: about.trim(), confirmApplications: confirms },
+                careers: { confirmApplications: confirms },
             });
             await reload();
         },
@@ -256,31 +254,8 @@ function Careers() {
     const url = careersUrl(savedSlug);
     return (
         <div className="stack">
-            <Panel title="Your careers page">
-                <div className="stack">
-                    <p>
-                        {open
-                            ? `It lists ${open} open ${open === 1 ? 'role' : 'roles'} now.`
-                            : 'It is empty now. Open a role and press Publish to add it.'}
-                    </p>
-                    <CopyLink
-                        label="Link"
-                        hint="Put it on your website or social pages."
-                        url={url}
-                    />
-                    <div>
-                        <a
-                            className="btn btn--secondary"
-                            href={url}
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            Open the page
-                        </a>
-                    </div>
-                </div>
-            </Panel>
-            <Panel title="Page settings">
+            <CareersLook url={url} />
+            <Panel title="Link and email">
                 <form
                     className="stack"
                     onSubmit={(event) => {
@@ -288,6 +263,11 @@ function Careers() {
                         save.mutate();
                     }}
                 >
+                    <CopyLink
+                        label="Link"
+                        hint="Put it on your website or social pages."
+                        url={url}
+                    />
                     <Field
                         label="Page address"
                         hint={
@@ -307,19 +287,6 @@ function Careers() {
                             }
                         />
                     </Field>
-                    <Field
-                        label="About the company"
-                        optional
-                        hint="Shown on the careers page and under every role."
-                    >
-                        <Textarea
-                            rows={6}
-                            maxLength={2000}
-                            readOnly={!canManage}
-                            value={about}
-                            onChange={(event) => setAbout(event.target.value)}
-                        />
-                    </Field>
                     <Checkbox
                         checked={confirms}
                         disabled={!canManage}
@@ -332,7 +299,11 @@ function Careers() {
                     )}
                     {canManage && (
                         <div className="form-actions">
-                            <Button type="submit" busy={save.isPending}>
+                            <Button
+                                type="submit"
+                                busy={save.isPending}
+                                disabled={slug === savedSlug && confirms === savedConfirms}
+                            >
                                 Save
                             </Button>
                         </div>
@@ -422,6 +393,7 @@ function Members() {
                                 canManage && !self && (item.role !== 'owner' || isOwner);
                             return (
                                 <li key={item._id} className="list__row">
+                                    <Avatar name={name} />
                                     <span className="grow">
                                         <span className="strong">
                                             {name} {self && <span className="caption">You</span>}
@@ -1059,6 +1031,7 @@ const ACTIONS: Record<string, string> = {
     'interview.deleted': 'deleted an interview',
     'interview.invite_previewed': 'prepared an interview invite',
     'interview.invite_sent': 'sent an interview invite',
+    'job.updated': 'changed a role',
     'job.published': 'published a role',
     'job.unpublished': 'stopped applications for a role',
     'job.deleted': 'archived a role',

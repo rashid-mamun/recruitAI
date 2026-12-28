@@ -2,7 +2,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
 
 interface Look {
-    variant?: 'primary' | 'secondary' | 'quiet' | 'danger';
+    variant?: 'primary' | 'secondary' | 'quiet' | 'link' | 'danger' | 'sun';
     size?: 'sm' | 'lg';
     block?: boolean;
 }

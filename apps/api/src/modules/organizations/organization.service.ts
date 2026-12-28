@@ -75,7 +75,13 @@ export async function updateOrganization(
     const changes = {
         ...(dto.slug ? { slug: dto.slug } : {}),
         ...(dto.name ? { name: dto.name } : {}),
-        ...(dto.careers ? { 'settings.careers': dto.careers } : {}),
+        // Field by field, so the logo and anything not sent stay as they are.
+        ...Object.fromEntries(
+            Object.entries(dto.careers ?? {}).map(([key, value]) => [
+                `settings.careers.${key}`,
+                value,
+            ])
+        ),
     };
     const before = await Organization.findOne({ _id: organizationId }).select('name').lean();
     const organization = await Organization.findOneAndUpdate(
@@ -415,7 +421,11 @@ function titleCase(value: string): string {
     return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-async function requireManageAccess(userId: string, organizationId: string, requireAdmin: boolean) {
+export async function requireManageAccess(
+    userId: string,
+    organizationId: string,
+    requireAdmin: boolean
+) {
     const membership = await Membership.findOne({
         userId: new mongoose.Types.ObjectId(userId),
         organizationId: new mongoose.Types.ObjectId(organizationId),

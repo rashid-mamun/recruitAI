@@ -1,6 +1,10 @@
 import { daysSince } from './dates';
 import type { Candidate, CandidateStatus } from '@/types';
 
+/** Where someone still can be hired, and where it ended. */
+export const isClosed = (status: CandidateStatus) =>
+    ['not_interested', 'rejected'].includes(status);
+
 type Tone = 'good' | 'info' | 'warn' | 'danger';
 
 /** One definition of candidate stages, so every page shows the same name and colour. */
@@ -21,12 +25,15 @@ export function normalizeStage(status: CandidateStatus): CandidateStatus {
     return status === 'sourced' ? 'new' : status;
 }
 
+type Timed = Pick<Candidate, 'status' | 'stageSince' | 'lastActivityAt' | 'createdAt'>;
+
+export const daysInStage = (person: Timed) =>
+    daysSince(person.stageSince ?? person.lastActivityAt ?? person.createdAt);
+
 /** Days in a stage where someone still has to act. Short waits are normal, so those give nothing. */
-export function longWait(
-    person: Pick<Candidate, 'status' | 'stageSince' | 'lastActivityAt' | 'createdAt'>,
-): number | null {
-    if (['hired', 'rejected', 'not_interested'].includes(person.status)) return null;
-    const days = daysSince(person.stageSince ?? person.lastActivityAt ?? person.createdAt);
+export function longWait(person: Timed): number | null {
+    if (person.status === 'hired' || isClosed(person.status)) return null;
+    const days = daysInStage(person);
     return days >= 7 ? days : null;
 }
 
@@ -36,5 +43,9 @@ const find = (status: CandidateStatus) =>
 export const stageLabel = (status: CandidateStatus) => find(status)?.label ?? status;
 export const stageTone = (status: CandidateStatus) => find(status)?.tone;
 
-/** Filter value the API understands for a stage. */
-export const stageFilter = (status: string) => (status === 'new' ? 'new,sourced' : status);
+/** The stages the API understands, for one or more chosen here. */
+export const stageFilter = (chosen: string) =>
+    chosen
+        .split(',')
+        .map((status) => (status === 'new' ? 'new,sourced' : status))
+        .join(',');

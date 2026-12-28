@@ -121,6 +121,10 @@ export const globalCandidateQuerySchema = z.object({
         }, 'Invalid status filter'),
     minScore: z.coerce.number().min(0).max(100).optional(),
     maxScore: z.coerce.number().min(0).max(100).optional(),
+    /** Applied on the careers page in the last so many days. */
+    appliedDays: z.coerce.number().int().min(1).max(365).optional(),
+    /** In one stage for at least so many days, in an open role. */
+    waitingDays: z.coerce.number().int().min(1).max(365).optional(),
     search: z.string().optional(),
     sort: z
         .enum([

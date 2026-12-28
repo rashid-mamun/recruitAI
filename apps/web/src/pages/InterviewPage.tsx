@@ -33,6 +33,7 @@ import {
     downloadFile,
 } from '@/services/api';
 import {
+    Avatar,
     AiLabel,
     Bullets,
     Button,
@@ -106,11 +107,14 @@ function InterviewView({ interview, transcriptSegments, analysis }: Details) {
                 back={back}
                 actions={<Actions interview={interview} />}
             >
-                <p>
-                    <Link to={`/candidates/${interview.candidateId}`}>
-                        {interview.candidateName ?? 'Candidate'}
-                    </Link>
-                    {interview.jobTitle && ` for ${interview.jobTitle}`}
+                <p className="person-link">
+                    <Avatar name={interview.candidateName ?? 'Candidate'} size="sm" />
+                    <span>
+                        <Link to={`/candidates/${interview.candidateId}`}>
+                            {interview.candidateName ?? 'Candidate'}
+                        </Link>
+                        {interview.jobTitle && ` for ${interview.jobTitle}`}
+                    </span>
                 </p>
             </PageHead>
             {interview.status === 'draft' && interview.bookingNote && (

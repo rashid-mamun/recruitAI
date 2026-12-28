@@ -61,6 +61,7 @@ export default function ReportsPage() {
         <>
             <PageHead
                 title="Reports"
+                inline
                 actions={
                     canEdit && (
                         <Button
@@ -68,7 +69,7 @@ export default function ReportsPage() {
                             busy={download.isPending}
                             onClick={() => download.mutate()}
                         >
-                            Export CSV
+                            <span className="icon-on-phone">Export CSV</span>
                         </Button>
                     )
                 }
@@ -208,14 +209,16 @@ function Report({ data }: { data: HiringAnalytics }) {
             `${data.interviewCompletionRate}%`,
             `of ${data.totals.interviews} planned`,
         ],
-        ['Average scorecard', data.averageScore || 'None yet', 'out of 100'],
+        ['Average scorecard', data.averageScore, 'out of 100'],
         [
             'Time to shortlist',
             data.timeToShortlistHours == null
-                ? 'None yet'
-                : data.timeToShortlistHours < 48
-                  ? `${data.timeToShortlistHours} h`
-                  : `${Math.round(data.timeToShortlistHours / 24)} days`,
+                ? null
+                : data.timeToShortlistHours < 1
+                  ? '< 1 h'
+                  : data.timeToShortlistHours < 48
+                    ? `${data.timeToShortlistHours} h`
+                    : `${Math.round(data.timeToShortlistHours / 24)} days`,
             'from being added',
         ],
     ] as const;
@@ -223,15 +226,19 @@ function Report({ data }: { data: HiringAnalytics }) {
 
     return (
         <div className="stack">
-            <dl className="figures">
+            <ul className="figures">
                 {facts.map(([label, figure, detail]) => (
-                    <div key={label} className="panel">
-                        <dt>{label}</dt>
-                        <dd>{figure}</dd>
-                        <dd className="caption">{detail}</dd>
-                    </div>
+                    <li key={label}>
+                        <span className={`figures__item ${figure ? '' : 'figures__item--none'}`}>
+                            <span className="figures__value">{figure || '–'}</span>
+                            <span>
+                                <span className="strong block">{label}</span>
+                                <span className="caption">{figure ? detail : 'None yet'}</span>
+                            </span>
+                        </span>
+                    </li>
                 ))}
-            </dl>
+            </ul>
             <Panel title="Where people drop off">
                 <ol className="funnel">
                     {steps.map((step, index) => {

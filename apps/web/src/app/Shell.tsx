@@ -19,11 +19,13 @@ import {
     Users,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { getMyWorkspaces } from '@/services/api';
-import { Avatar, IconButton, Loading, Menu, MenuItem, MenuLabel, MenuLine } from '@/ui';
+import { needsYou, useToday } from '@/hooks/useToday';
+import { buildApiUrl, getMyWorkspaces } from '@/services/api';
+import { IconButton, initials, Loading, Menu, MenuItem, MenuLabel, MenuLine } from '@/ui';
 import { Notifications } from './Notifications';
 import { VerifyBanner } from './VerifyBanner';
 import { SearchDialog } from './SearchDialog';
+import { useMedia } from '@/hooks/useMedia';
 import { setTheme, useTheme, type ThemeChoice } from './theme';
 
 const PAGES = [
@@ -41,6 +43,9 @@ export default function Shell() {
     const { isInterviewer } = useAuth();
     const [narrow, setNarrow] = useState(() => localStorage.getItem(NARROW_KEY) === '1');
     const [searching, setSearching] = useState(false);
+    const tablet = useMedia('(max-width: 1023px)');
+    const today = useToday();
+    const waiting = today.data ? needsYou(today.data) : 0;
     const main = useRef<HTMLElement>(null);
     const { pathname } = useLocation();
     const pages = PAGES.filter((page) => page.everyone || !isInterviewer);
@@ -63,48 +68,64 @@ export default function Shell() {
         return () => window.removeEventListener('keydown', open);
     }, [isInterviewer]);
 
-    const searchButton = !isInterviewer && (
-        <IconButton
-            label="Search (Ctrl K)"
-            icon={<Search size={18} />}
-            onClick={() => setSearching(true)}
-        />
-    );
-
     return (
-        <div className={`app ${narrow ? 'app--narrow' : ''}`}>
+        <div className={`app ${narrow || tablet ? 'app--narrow' : ''}`}>
             <a className="skip" href="#main">
                 Skip to content
             </a>
             <aside className="nav" aria-label="Workspace">
                 <div className="nav__top">
                     <WorkspaceMenu />
-                    <IconButton
-                        className="nav__fold"
-                        label={narrow ? 'Widen menu' : 'Narrow menu'}
-                        icon={<PanelLeft size={18} />}
-                        onClick={() => setNarrow(!narrow)}
-                    />
+                    {!tablet && (
+                        <IconButton
+                            label={narrow ? 'Widen menu' : 'Narrow menu'}
+                            icon={<PanelLeft size={18} />}
+                            onClick={() => setNarrow(!narrow)}
+                        />
+                    )}
                 </div>
-                <div className="nav__tools">
-                    {searchButton}
-                    <Notifications />
-                </div>
+                {!isInterviewer && (
+                    <button
+                        type="button"
+                        className="nav__search"
+                        title="Search (Ctrl K)"
+                        onClick={() => setSearching(true)}
+                    >
+                        <Search size={16} aria-hidden />
+                        <span>Search</span>
+                        <kbd aria-hidden>Ctrl K</kbd>
+                    </button>
+                )}
                 <nav aria-label="Main">
                     {pages.map(({ to, label, icon: Icon }) => (
                         <NavLink key={to} to={to} className="nav__link" title={label}>
                             <Icon size={18} aria-hidden />
                             <span>{label}</span>
+                            {to === '/today' && waiting > 0 && (
+                                <b className="nav__count">
+                                    {waiting}
+                                    <span className="sr-only"> waiting for you</span>
+                                </b>
+                            )}
                         </NavLink>
                     ))}
                 </nav>
-                <AccountMenu />
+                <div className="nav__foot">
+                    <AccountMenu />
+                    <Notifications side="top" />
+                </div>
             </aside>
 
             <header className="topbar">
                 <WorkspaceMenu />
                 <div className="row">
-                    {searchButton}
+                    {!isInterviewer && (
+                        <IconButton
+                            label="Search"
+                            icon={<Search size={20} />}
+                            onClick={() => setSearching(true)}
+                        />
+                    )}
                     <Notifications />
                 </div>
             </header>
@@ -135,13 +156,20 @@ export default function Shell() {
 function WorkspaceMenu() {
     const { user, switchWorkspace } = useAuth();
     const name = user?.organization?.name ?? 'Workspace';
+    const logo = user?.organization?.logo;
     const { data: memberships = [] } = useQuery({
         queryKey: ['my-workspaces'],
         queryFn: getMyWorkspaces,
     });
     const label = (
         <>
-            <Avatar name={name} />
+            {logo ? (
+                <img className="nav__logo" src={buildApiUrl(logo)} alt="" />
+            ) : (
+                <span className="nav__logo" aria-hidden>
+                    {initials(name)}
+                </span>
+            )}
             <span className="nav__name truncate">{name}</span>
         </>
     );
@@ -178,10 +206,15 @@ const THEMES: Array<[ThemeChoice, string, ReactElement]> = [
 ];
 
 function AccountItems() {
-    const { logout } = useAuth();
+    const { user, logout } = useAuth();
     const theme = useTheme();
     return (
         <>
+            <MenuLabel>
+                <span className="strong">{user?.name}</span>
+                <span className="block">{user?.email}</span>
+            </MenuLabel>
+            <MenuLine />
             <MenuLabel>Colours</MenuLabel>
             {THEMES.map(([key, label, icon]) => (
                 <MenuItem key={key} icon={icon} onSelect={() => setTheme(key)}>
@@ -205,11 +238,10 @@ function AccountMenu() {
             align="start"
             trigger={
                 <button type="button" className="nav__account" title="Your account">
-                    <Avatar name={name} />
-                    <span className="nav__name truncate">
-                        {name}
-                        <span className="caption truncate">{user?.email}</span>
+                    <span className="nav__me" aria-hidden>
+                        {initials(name)}
                     </span>
+                    <span className="nav__name truncate">{name.split(' ')[0]}</span>
                 </button>
             }
         >

@@ -21,7 +21,7 @@ export default function OfferPage() {
     usePageTitle('Your offer');
     const closed = offer.data && CLOSED[offer.data.state];
     return (
-        <CompanyShell company={offer.data?.company} narrow>
+        <CompanyShell company={offer.data?.company} brand={offer.data?.brand} narrow>
             {closed ? (
                 <div className="stack">
                     <h1>{closed[0]}</h1>
