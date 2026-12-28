@@ -96,7 +96,6 @@ button.nav__workspace:hover,
     font-weight: 500;
 }
 
-.nav__logo,
 .nav__me {
     display: grid;
     place-items: center;
@@ -107,15 +106,20 @@ button.nav__workspace:hover,
     font-weight: 700;
 }
 
-.nav__logo {
+.nav__workspace .company-logo {
+    width: 32px;
+    height: 32px;
     border-radius: 8px;
-    object-fit: contain;
-    background: #ffffff;
-    color: #0c3b2d;
+    font-size: 12px;
 }
 
-img.nav__logo {
+.nav__workspace img.company-logo {
     padding: 3px;
+}
+
+.nav__workspace .company-logo--letters {
+    background: #ffffff;
+    color: #0c3b2d;
 }
 
 .nav__me {

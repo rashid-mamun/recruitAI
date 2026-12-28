@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { needsYou, useToday } from '@/hooks/useToday';
-import { buildApiUrl, getMyWorkspaces } from '@/services/api';
+import { CompanyLogo } from '@/features/CompanyLogo';
+import { getMyWorkspaces } from '@/services/api';
 import { IconButton, initials, Loading, Menu, MenuItem, MenuLabel, MenuLine } from '@/ui';
 import { Notifications } from './Notifications';
 import { VerifyBanner } from './VerifyBanner';
@@ -163,13 +164,7 @@ function WorkspaceMenu() {
     });
     const label = (
         <>
-            {logo ? (
-                <img className="nav__logo" src={buildApiUrl(logo)} alt="" />
-            ) : (
-                <span className="nav__logo" aria-hidden>
-                    {initials(name)}
-                </span>
-            )}
+            <CompanyLogo name={name} logo={logo} />
             <span className="nav__name truncate">{name}</span>
         </>
     );

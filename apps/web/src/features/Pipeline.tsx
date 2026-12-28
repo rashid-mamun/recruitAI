@@ -5,6 +5,7 @@ import {
     DragOverlay,
     MeasuringStrategy,
     MouseSensor,
+    pointerWithin,
     TouchSensor,
     useDraggable,
     useDroppable,
@@ -191,6 +192,8 @@ function Board({ people, onOpen }: ListProps) {
     return (
         <DndContext
             sensors={sensors}
+            // The column under the pointer counts. A card is wider than an empty column.
+            collisionDetection={pointerWithin}
             // Columns change width during a drag.
             measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
             onDragStart={({ active }) =>
