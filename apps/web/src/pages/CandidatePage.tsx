@@ -13,7 +13,7 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { Conversation } from '@/features/Conversation';
+import { Conversation, ReplyDialog } from '@/features/Conversation';
 import { EditCandidate } from '@/features/EditCandidate';
 import { OverrideDialog, RECOMMENDATIONS, SkillScore } from '@/features/Evaluate';
 import { InterviewForm } from '@/features/InterviewForm';
@@ -132,7 +132,7 @@ function Profile({ person }: { person: Candidate }) {
                         ? { to: '/interviews', label: 'Interviews' }
                         : { to: `/jobs/${person.jobId}`, label: job.data?.title ?? 'Role' }
                 }
-                actions={canEdit && <Actions person={person} onTab={setTab} />}
+                actions={canEdit && <Actions person={person} tab={tab} onTab={setTab} />}
             >
                 <p>{person.headline || person.currentTitle}</p>
             </PageHead>
@@ -156,17 +156,29 @@ function Profile({ person }: { person: Candidate }) {
                         {tab === 'details' && details}
                     </Tabs>
                 </div>
-                {wide && <aside className="stack">{details}</aside>}
+                {wide && (
+                    <aside className="stack" aria-label="Details">
+                        {details}
+                    </aside>
+                )}
             </div>
         </>
     );
 }
 
 /** The button that matters at each stage comes first. */
-function Actions({ person, onTab }: { person: Candidate; onTab: (tab: TabKey) => void }) {
+function Actions({
+    person,
+    tab,
+    onTab,
+}: {
+    person: Candidate;
+    tab: TabKey;
+    onTab: (tab: TabKey) => void;
+}) {
     const confirm = useConfirm();
     const navigate = useNavigate();
-    const [open, setOpen] = useState<'edit' | 'interview' | 'merge'>();
+    const [open, setOpen] = useState<'edit' | 'interview' | 'merge' | 'reply'>();
     const remove = useMutation({
         mutationFn: () => deleteCandidate(person._id),
         onSuccess: () => {
@@ -180,16 +192,21 @@ function Actions({ person, onTab }: { person: Candidate; onTab: (tab: TabKey) =>
 
     return (
         <>
-            {!over &&
-                (early ? (
-                    <Button variant="primary" onClick={() => onTab('conversation')}>
-                        {person.status === 'contacted' ? 'Log a reply' : 'Contact'}
-                    </Button>
-                ) : (
-                    <Button variant="primary" onClick={() => setOpen('interview')}>
-                        Plan interview
-                    </Button>
-                ))}
+            {person.status === 'contacted' && (
+                <Button variant="primary" onClick={() => setOpen('reply')}>
+                    Log a reply
+                </Button>
+            )}
+            {early && person.status !== 'contacted' && tab !== 'conversation' && (
+                <Button variant="primary" onClick={() => onTab('conversation')}>
+                    Contact
+                </Button>
+            )}
+            {!early && !over && (
+                <Button variant="primary" onClick={() => setOpen('interview')}>
+                    Plan interview
+                </Button>
+            )}
             <StageMenu
                 person={person}
                 trigger={
@@ -231,6 +248,7 @@ function Actions({ person, onTab }: { person: Candidate; onTab: (tab: TabKey) =>
                     Delete
                 </MenuItem>
             </Menu>
+            {open === 'reply' && <ReplyDialog person={person} onClose={() => setOpen(undefined)} />}
             {open === 'edit' && (
                 <EditCandidate person={person} onClose={() => setOpen(undefined)} />
             )}

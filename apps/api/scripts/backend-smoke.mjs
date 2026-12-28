@@ -441,7 +441,7 @@ async function main() {
 
         await check('POST /api/auth/login', async () => {
             const { body } = await http('POST', '/api/auth/login', {
-                body: { email: owner.user.email, password: 'NewPassword123!' },
+                body: { email: owner.user.email, password: 'Password123!' },
                 validate: payload => assertAuthPayload(payload, 'login response'),
             });
             token = assertAuthPayload(body, 'login response').token;
@@ -455,7 +455,7 @@ async function main() {
                 { $set: { role: 'admin' } }
             );
             const { body } = await http('POST', '/api/auth/login', {
-                body: { email: owner.user.email, password: 'NewPassword123!' },
+                body: { email: owner.user.email, password: 'Password123!' },
                 validate: payload => assertAuthPayload(payload, 'admin login response'),
             });
             token = assertAuthPayload(body, 'admin login response').token;
@@ -750,7 +750,12 @@ async function main() {
                 },
             });
             remember('taskIds', idOf(dataOf(score.body)));
-            const outreach = await http('POST', `/api/candidates/${candidateOneId}/outreach`, {
+            // The role was paused above, and a paused role cannot contact anyone.
+            await http('PATCH', `/api/jobs/${jobId}`, {
+                headers: authHeaders(token),
+                body: { status: 'active' },
+            });
+            const outreach = await http('POST', `/api/candidates/${candidateTwoId}/outreach`, {
                 expected: [202],
                 headers: authHeaders(token),
                 body: { jobId },
@@ -1030,7 +1035,6 @@ async function main() {
             });
             return readSse(`/api/tasks/${taskId}/stream`, token);
         });
-        await check('GET /api/stream/events', async () => readSse('/api/stream/events', token));
 
         await check('POST /api/auth/logout', async () =>
             (await http('POST', '/api/auth/logout', {

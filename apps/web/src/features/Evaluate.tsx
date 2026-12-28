@@ -84,6 +84,9 @@ export function Evaluate({ jobId }: { jobId: string }) {
     });
     const evaluate = useMutation({
         mutationFn: (candidateId: string) => evaluateCandidate(jobId, candidateId),
+        onSuccess: (_, id) => {
+            if (!chosen.includes(id) && chosen.length < MAX) toggle(id);
+        },
     });
     const toggle = (id: string) =>
         setParams({

@@ -75,7 +75,7 @@ export default function Shell() {
             <a className="skip" href="#main">
                 Skip to content
             </a>
-            <aside className="nav">
+            <aside className="nav" aria-label="Workspace">
                 <div className="nav__top">
                     <WorkspaceMenu />
                     <IconButton

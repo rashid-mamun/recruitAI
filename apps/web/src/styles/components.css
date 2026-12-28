@@ -945,3 +945,9 @@ a.list__row:hover {
         padding: 14px;
     }
 }
+
+.state .state__title {
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+}

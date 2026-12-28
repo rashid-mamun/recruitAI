@@ -34,17 +34,17 @@ The seed is intended for local testing or a dedicated demo environment. Do not s
 
 ## Technology
 
-| Area           | Technology                                                                                   |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| Frontend       | React 18, Vite, TypeScript, React Router, TanStack Query, Zustand, React Hook Form, Recharts |
-| Backend        | Node.js, Express, TypeScript, Mongoose, Zod                                                  |
-| Database       | MongoDB                                                                                      |
-| Queues         | BullMQ and Redis through `ioredis`                                                           |
-| AI             | Groq, Google Gemini, OpenAI, local rule-based fallback                                       |
-| Storage        | Local filesystem, Cloudinary, or S3-compatible object storage                                |
-| Authentication | JWT access/refresh sessions, bcrypt, Google Identity Services                                |
-| Email          | Nodemailer SMTP or zero-configuration preview delivery                                       |
-| Tooling        | pnpm workspaces, Turborepo, Jest, Docker Compose                                             |
+| Area           | Technology                                                                    |
+| -------------- | ----------------------------------------------------------------------------- |
+| Frontend       | React 18, Vite, TypeScript, React Router, TanStack Query, Radix UI, plain CSS |
+| Backend        | Node.js, Express, TypeScript, Mongoose, Zod                                   |
+| Database       | MongoDB                                                                       |
+| Queues         | BullMQ and Redis through `ioredis`                                            |
+| AI             | Groq, Google Gemini, OpenAI, local rule-based fallback                        |
+| Storage        | Local filesystem, Cloudinary, or S3-compatible object storage                 |
+| Authentication | JWT access/refresh sessions, bcrypt, Google Identity Services                 |
+| Email          | Nodemailer SMTP or zero-configuration preview delivery                        |
+| Tooling        | pnpm workspaces, Turborepo, Jest, Docker Compose                              |
 
 ## Repository layout
 
@@ -229,6 +229,8 @@ SMTP_HOST=smtp.example.com
 SMTP_PORT=587
 SMTP_USER=your-user
 SMTP_PASS=your-password
+EMAIL_FROM=hiring@example.com
+EMAIL_WEBHOOK_SECRET=a-random-value-of-24-characters-or-more
 ALERT_EMAIL_TO=alerts@example.com
 ```
 
@@ -236,16 +238,16 @@ S3 storage, Stripe billing, HTTP malware scanning, monitoring webhooks, metrics 
 
 ## Core workflow
 
-1. Register or sign in and enter a workspace.
-2. Create a job and configure requirements and a scorecard.
-3. Add candidates or launch a sourcing task.
-4. Score candidates, review evidence, and move them through valid pipeline stages.
-5. Draft outreach, send it yourself, mark it as sent, and log replies.
-6. Create interviews, send invitations, save transcripts/audio, and run analysis.
-7. Compare candidates, document human overrides, and save decisions.
-8. Review analytics, export reports, and use audit/privacy tools.
+1. Create an account, name the workspace and invite the team from **Settings**.
+2. Create a role with its requirements and scorecard.
+3. Add candidates from a resume, a CSV file or a candidate search. They are scored against the role.
+4. Draft a message with AI, check it and email it. Log the reply, and the stage follows.
+5. Plan interviews. Candidates and interviewers get an email with a calendar file.
+6. Save the transcript, analyse it, and follow each quote back to the line it came from.
+7. Compare up to four candidates by skill, change any score with a reason, and save a decision.
+8. Follow the numbers in **Reports**, share a PDF, and use the activity log and privacy tools.
 
-Pipeline transitions are validated by the backend. Dashboard stage labels act as filters; they do not arbitrarily rewrite candidate state.
+**Today** lists what is waiting: replies, interviews and strong matches nobody has contacted. Owners, admins and recruiters can change things. Interviewers only see interviews assigned to them, and viewers can only read.
 
 ## Commands
 
@@ -297,24 +299,9 @@ curl https://your-api.example.com/health/ready
 
 Then test registration/login, Google Sign-In, a background task, file upload/download, logout, and frontend refresh on a nested route.
 
-## Free deployment
+## Deployment
 
-Recommended topology:
-
-- Render Static Site for `apps/web`
-- Render Docker Web Service for `apps/api`
-- MongoDB Atlas free cluster
-- Cloudinary free account for persistent files
-- Bundled ephemeral Redis and embedded workers for a single demo instance
-- Preview email until SMTP is configured
-
-Deployment essentials:
-
-- Set `VITE_API_URL` before building the frontend.
-- Set `FRONTEND_URL` and `FRONTEND_URLS` to the final HTTPS frontend origin.
-- Use Cloudinary or S3 instead of an ephemeral container filesystem.
-- Configure SPA rewrites so `/jobs/:id` and `/candidates/:id` return `index.html`.
-- Free services may sleep, restart, or lose bundled Redis queues; use managed infrastructure for durable workloads.
+See [docs/DEPLOY.md](docs/DEPLOY.md) for every setting, the steps for Render, Vercel and Docker, and a checklist for after the deploy.
 
 ## Security and privacy
 

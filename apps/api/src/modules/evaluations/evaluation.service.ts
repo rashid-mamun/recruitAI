@@ -334,7 +334,7 @@ function scoreCompetency(
         weight: competency.weight,
         rationale:
             matches.length > 0
-                ? `Found ${matches.length} relevant signal(s) for ${competency.name}.`
+                ? `Mentions ${competency.name} or a related term. Read the evidence before relying on this score.`
                 : `Limited direct evidence for ${competency.name}; review manually.`,
         evidence,
     };

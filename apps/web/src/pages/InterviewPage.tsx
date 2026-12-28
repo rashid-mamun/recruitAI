@@ -502,7 +502,9 @@ function Analysis({
                 </Empty>
             ) : (
                 <div className="stack">
-                    <div className="ai-block stack stack--8">
+                    <div
+                        className={`${analysis.source === 'ai' ? 'ai-block' : 'well'} stack stack--8`}
+                    >
                         <div className="row row--between row--wrap">
                             <span className="strong">
                                 Suggests: {RECOMMENDATIONS[analysis.recommendation]}

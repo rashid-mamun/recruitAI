@@ -19,10 +19,12 @@ const ROLE_TEXT: Record<InvitePreview['role'], string> = {
 export default function InvitePage() {
     // After the # the token never reaches a server log or another site.
     const token = useMemo(() => window.location.hash.slice(1), []);
+    const [joining, setJoining] = useState(false);
     const invite = useQuery({
         queryKey: ['invite', token],
         queryFn: () => previewInvite(token),
-        enabled: token.length > 20,
+        // Joining uses the link up, so asking about it again would say that it is broken.
+        enabled: token.length > 20 && !joining,
     });
     usePageTitle('Join a workspace');
 
@@ -42,13 +44,21 @@ export default function InvitePage() {
             title={invite.data ? `Join ${invite.data.workspaceName}` : 'Opening your invite'}
         >
             <Loaded query={invite} rows={3}>
-                {(data) => <Join token={token} invite={data} />}
+                {(data) => <Join token={token} invite={data} onJoining={setJoining} />}
             </Loaded>
         </AuthLayout>
     );
 }
 
-function Join({ token, invite }: { token: string; invite: InvitePreview }) {
+function Join({
+    token,
+    invite,
+    onJoining,
+}: {
+    token: string;
+    invite: InvitePreview;
+    onJoining: (joining: boolean) => void;
+}) {
     const { user, signIn } = useAuth();
     const [name, setName] = useState('');
     const [password, setPassword] = useState('');
@@ -59,11 +69,13 @@ function Join({ token, invite }: { token: string; invite: InvitePreview }) {
     const run = async (request: () => Promise<void>) => {
         setError('');
         setBusy(true);
+        onJoining(true);
         try {
             await signIn(request());
         } catch (reason) {
             setError((reason as Error).message);
             setBusy(false);
+            onJoining(false);
         }
     };
     const accept = async () => {

@@ -376,8 +376,8 @@ function analyzeLocally(text: string): AnalysisPayload {
     return {
         executiveSummary:
             signalCount > 0
-                ? `Local analysis found ${signalCount} useful interview signals. Review the transcript evidence before making a final hiring decision.`
-                : 'Local analysis found limited structured evidence. Add a richer transcript or use a configured AI provider for deeper analysis.',
+                ? 'The transcript mentions skills or habits worth a closer look. Read the evidence before you decide.'
+                : 'There is little to go on in this transcript. A longer one gives a better summary.',
         technicalSignals,
         behavioralSignals,
         communicationSignals,

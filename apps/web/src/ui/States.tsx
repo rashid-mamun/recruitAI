@@ -15,7 +15,7 @@ export function Empty({
 }) {
     return (
         <div className={`state ${compact ? 'state--compact' : ''}`}>
-            <h3>{title}</h3>
+            <p className="state__title">{title}</p>
             {children && <p>{children}</p>}
             {action && <div className="state__actions">{action}</div>}
         </div>

@@ -374,7 +374,7 @@ function EmailDialog({
     );
 }
 
-function ReplyDialog({ person, onClose }: { person: Candidate; onClose: () => void }) {
+export function ReplyDialog({ person, onClose }: { person: Candidate; onClose: () => void }) {
     const [text, setText] = useState('');
     const log = useMutation({
         mutationFn: () => logReply(person._id, text.trim()),
