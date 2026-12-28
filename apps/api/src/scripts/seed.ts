@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { env } from '@/config/env';
+import { mongoUri } from '@/config/db';
 import { User } from '@/modules/auth/user.model';
 import { Organization } from '@/modules/organizations/organization.model';
 import { Membership } from '@/modules/organizations/membership.model';
@@ -159,7 +160,7 @@ async function main() {
             'Production seeding is disabled. Set ALLOW_PRODUCTION_SEED=true explicitly.'
         );
     }
-    await mongoose.connect(env.MONGODB_URI);
+    await mongoose.connect(mongoUri(env.MONGODB_URI));
 
     let user = await User.findOne({ email: seedEmail });
     let createdUser = false;

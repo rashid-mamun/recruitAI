@@ -83,6 +83,8 @@ async function bootstrap() {
 }
 
 bootstrap().catch(error => {
-    logger.error('Startup failed', { error: error instanceof Error ? error.stack : String(error) });
+    logger.error('Startup failed', {
+        reason: error instanceof Error ? error.stack : String(error),
+    });
     process.exit(1);
 });

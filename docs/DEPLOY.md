@@ -27,6 +27,12 @@ Set these in your host's environment settings. Never put them in the repository.
 
 The API refuses to start, and names the setting, when one of the required ones is missing.
 
+If the log says `Failed to connect to MongoDB`, look at the `reason` next to it:
+
+- `querySrv ENOTFOUND`: the cluster is paused or deleted, or its name in `MONGODB_URI` is wrong.
+- `bad auth`: the username or password is wrong. Special characters in a password have to be [percent-encoded](https://www.mongodb.com/docs/atlas/troubleshoot-connection/).
+- `Could not connect to any servers`: allow your host's addresses under **Network Access** in MongoDB Atlas.
+
 ### Email
 
 Password reset, team invites, messages to candidates and interview invites need real email. Without it people have to copy messages and links by hand, and nobody can reset a password.
