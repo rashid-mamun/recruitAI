@@ -21,6 +21,14 @@ export function InterviewStatusPill({ interview }: { interview: Interview }) {
         if (interview.inviteOutdated) return <Pill tone="warn">Send new time</Pill>;
         return interview.inviteSentAt ? <Pill tone="good">Invited</Pill> : <Pill>Not invited</Pill>;
     }
+    if (interview.status === 'draft' && interview.proposedTimes?.length) {
+        if (interview.bookingNote) return <Pill tone="warn">Needs other times</Pill>;
+        return interview.bookingSentAt ? (
+            <Pill tone="info">Candidate is choosing</Pill>
+        ) : (
+            <Pill tone="warn">Send the times</Pill>
+        );
+    }
     const { label, tone } = STATUS[interview.status];
     return <Pill tone={tone}>{label}</Pill>;
 }

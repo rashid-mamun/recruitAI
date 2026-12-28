@@ -3,6 +3,8 @@ export interface User {
     name: string;
     email: string;
     role?: string;
+    /** Still has to open the link we emailed. */
+    needsVerification?: boolean;
     workspaceRole?: 'owner' | 'admin' | 'recruiter' | 'interviewer' | 'viewer';
     defaultOrganizationId?: string | null;
     organization?: {
@@ -11,7 +13,14 @@ export interface User {
         slug: string;
         plan: 'free' | 'pro' | 'enterprise';
         status: 'active' | 'suspended';
+        settings?: { careers?: Partial<CareersSettings> };
     } | null;
+}
+
+/** What the public careers page of a workspace shows and does. */
+export interface CareersSettings {
+    about: string;
+    confirmApplications: boolean;
 }
 
 export interface Organization {
@@ -83,6 +92,8 @@ export interface Job {
     location: string;
     type: JobType;
     status: JobStatus;
+    /** On the careers page, as long as the role is active. */
+    isPublic?: boolean;
     sourcingQueries: string[];
     candidateCount?: number;
     stats?: {
@@ -144,6 +155,10 @@ export interface Candidate {
     source: string;
     status: CandidateStatus;
     score?: CandidateScore;
+    /** When they came into their current stage. */
+    stageSince?: string;
+    /** Set when they applied on the careers page. */
+    appliedAt?: string | null;
     scoredAt?: string;
     contactedAt?: string;
     respondedAt?: string;
@@ -218,6 +233,11 @@ export interface Interview {
     interviewerIds?: string[];
     location?: string;
     timezone?: string;
+    /** Times the candidate can choose from. */
+    proposedTimes?: string[];
+    bookingSentAt?: string | null;
+    /** What the candidate wrote when no time suited them. */
+    bookingNote?: string;
     /** The time or place changed after the candidate was invited. */
     inviteOutdated?: boolean;
     candidateName?: string | null;
@@ -459,6 +479,84 @@ export interface HiringAnalytics {
     decisionCounts: Record<string, number>;
 }
 
+/** People waiting in one stage now, and how long others spent there. */
+export interface StageReportRow {
+    status: CandidateStatus;
+    people: number;
+    averageDays: number | null;
+    longest: { candidateId: string; name: string; days: number } | null;
+    movedOn: number;
+    averageDaysToMove: number | null;
+}
+
+export interface Offer {
+    _id: string;
+    candidateId: string;
+    jobId: string;
+    title: string;
+    salary: string;
+    startDate?: string | null;
+    expiresAt?: string | null;
+    letter: string;
+    status: 'draft' | 'open' | 'accepted' | 'declined' | 'withdrawn';
+    /** Open, but the last day to answer has passed. */
+    expired: boolean;
+    emailed: boolean;
+    sentAt?: string | null;
+    respondedAt?: string | null;
+    respondedName: string;
+    note: string;
+    /** The candidate's private link. A draft has none. */
+    url: string | null;
+    createdAt: string;
+}
+
+// ─── Pages for candidates ───────────
+export interface OpenRoleSummary {
+    _id: string;
+    title: string;
+    location: string;
+    type: JobType;
+    publishedAt: string;
+}
+
+export interface CareersInfo {
+    name: string;
+    about: string;
+    roles: OpenRoleSummary[];
+}
+
+export interface OpenRole extends OpenRoleSummary {
+    company: string;
+    about: string;
+    description: string;
+    requirements: string[];
+}
+
+export interface Booking {
+    state: 'open' | 'planned' | 'closed';
+    company: string;
+    role: string;
+    candidateName: string;
+    durationMinutes: number;
+    location: string;
+    scheduledAt: string | null;
+    times: string[];
+    noteSent: boolean;
+}
+
+export interface OfferView {
+    state: 'open' | 'accepted' | 'declined' | 'withdrawn' | 'expired';
+    company: string;
+    title: string;
+    salary?: string;
+    startDate?: string | null;
+    expiresAt?: string | null;
+    letter?: string;
+    respondedAt?: string | null;
+    respondedName?: string;
+}
+
 export interface HiringDecision {
     _id: string;
     jobId: string;
@@ -489,7 +587,9 @@ export interface EmailDelivery {
     subject: string;
     body: string;
     status: 'preview' | 'sent' | 'delivered' | 'failed' | 'replied';
-    provider: 'smtp' | 'preview';
+    provider: 'smtp' | 'brevo' | 'preview';
+    /** A person's id, or `automatic`. */
+    sentBy: string;
     sentAt?: string | null;
     deliveredAt?: string | null;
     repliedAt?: string | null;

@@ -8,7 +8,12 @@ import { env } from '@/config/env';
 import { sendInviteEmail } from '@/services/email.service';
 import { createCheckoutSession } from './billing.service';
 import type { IOrganization, IMembership, OrganizationPlan } from '@/types';
-import type { InviteMemberDto, UpdateMemberDto } from './organization.schema';
+import { assertRoom, getUsage } from './plan-limits';
+import type {
+    InviteMemberDto,
+    UpdateMemberDto,
+    UpdateOrganizationDto,
+} from './organization.schema';
 
 export async function createDefaultOrganizationForUser(user: {
     _id: mongoose.Types.ObjectId | string;
@@ -58,18 +63,28 @@ export async function listOrganizationMembers(
     });
 }
 
-export async function renameOrganization(userId: string, organizationId: string, name: string) {
+export async function updateOrganization(
+    userId: string,
+    organizationId: string,
+    dto: UpdateOrganizationDto
+) {
     await requireManageAccess(userId, organizationId, true);
-    const before = await Organization.findOneAndUpdate(
-        { _id: organizationId },
-        { $set: { name } },
-        { returnDocument: 'before', runValidators: true }
-    ).lean();
-    if (!before) throw new NotFoundError('Organization');
-    return {
-        before: before.name,
-        organization: { ...before, name } as unknown as IOrganization,
+    if (dto.slug && (await Organization.exists({ slug: dto.slug, _id: { $ne: organizationId } }))) {
+        throw new ConflictError('Another company uses this address. Choose a different one.');
+    }
+    const changes = {
+        ...(dto.slug ? { slug: dto.slug } : {}),
+        ...(dto.name ? { name: dto.name } : {}),
+        ...(dto.careers ? { 'settings.careers': dto.careers } : {}),
     };
+    const before = await Organization.findOne({ _id: organizationId }).select('name').lean();
+    const organization = await Organization.findOneAndUpdate(
+        { _id: organizationId },
+        { $set: changes },
+        { returnDocument: 'after', runValidators: true }
+    ).lean();
+    if (!before || !organization) throw new NotFoundError('Organization');
+    return { before: before.name, organization: organization as unknown as IOrganization };
 }
 
 export async function inviteMember(
@@ -86,6 +101,14 @@ export async function inviteMember(
     ) {
         throw new ConflictError('This person is already in the workspace.', 'ALREADY_MEMBER');
     }
+
+    // Sending a new link to someone already invited does not add a person.
+    const invited = await Membership.exists({
+        organizationId,
+        invitedEmail: dto.email.toLowerCase(),
+        status: 'invited',
+    });
+    if (!invited) await assertRoom(organizationId, 'members');
 
     const membership = await Membership.findOneAndUpdate(
         {
@@ -265,15 +288,13 @@ export async function createBillingCheckout(
     };
 }
 
-export async function getBillingStatus(
-    userId: string,
-    organizationId: string
-): Promise<Pick<IOrganization, 'plan' | 'subscriptionStatus' | 'currentPeriodEnd'>> {
+export async function getBillingStatus(userId: string, organizationId: string) {
     const organization = await getOrganizationForUser(userId, organizationId);
     return {
         plan: organization.plan,
         subscriptionStatus: organization.subscriptionStatus ?? 'none',
         currentPeriodEnd: organization.currentPeriodEnd ?? null,
+        usage: await getUsage(organizationId, organization.plan),
     };
 }
 

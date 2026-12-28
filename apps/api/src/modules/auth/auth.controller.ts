@@ -1,6 +1,9 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import * as AuthService from './auth.service';
+import { confirmEmail, resendVerification } from './verification';
+import { getAuthUser } from '@/utils/tenant';
+import { linkKeySchema } from '@/utils/signed-link';
 import {
     registerSchema,
     loginSchema,
@@ -127,6 +130,16 @@ export const switchWorkspace = asyncHandler(async (req: Request, res: Response) 
         requestContext(req)
     );
     res.json({ success: true, data: result });
+});
+
+export const sendVerification = asyncHandler(async (req: Request, res: Response) => {
+    await resendVerification(getAuthUser(req).userId!);
+    res.json({ success: true, data: { sent: true } });
+});
+
+export const verifyEmail = asyncHandler(async (req: Request, res: Response) => {
+    await confirmEmail(linkKeySchema.parse(req.body).key);
+    res.json({ success: true, data: { verified: true } });
 });
 
 function requestContext(req: Request) {

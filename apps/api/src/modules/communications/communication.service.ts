@@ -1,3 +1,4 @@
+import { env } from '@/config/env';
 import { Candidate } from '@/modules/candidates/candidate.model';
 import { BEFORE_CONTACTED } from '@/modules/candidates/candidate.stage';
 import { Job } from '@/modules/jobs/job.model';
@@ -60,61 +61,83 @@ export async function sendCandidateEmail(
     };
     const subject = render(template?.subject ?? dto.subject!, variables);
     const body = render(template?.body ?? dto.body!, variables);
+    const delivery = await emailCandidate({
+        candidate,
+        subject,
+        body,
+        fromName: organization?.name,
+        replyTo: sender?.email,
+        sentBy: userId,
+        interviewId,
+        templateId: template?._id.toString(),
+    });
+    // A preview or a failed email never reached the candidate, so it does not count as contact.
+    if (delivery.status === 'sent') {
+        const now = new Date();
+        await Candidate.updateOne(
+            { _id: candidateId, organizationId },
+            { $set: { contactedAt: now, lastActivityAt: now } }
+        );
+        await Candidate.updateOne(
+            { _id: candidateId, organizationId, status: { $in: BEFORE_CONTACTED } },
+            { $set: { status: 'contacted' } }
+        );
+    }
+    return delivery;
+}
+
+/** Written by the app itself, such as a thank-you for applying. */
+export const AUTOMATIC = 'automatic';
+
+/** Email a candidate and keep a record in their conversation, also when it fails. */
+export async function emailCandidate(input: {
+    candidate: { _id: unknown; organizationId?: unknown; jobId: unknown; email?: string | null };
+    subject: string;
+    body: string;
+    fromName?: string;
+    replyTo?: string;
+    sentBy: string;
+    interviewId?: string;
+    templateId?: string;
+}) {
+    const { candidate, subject, body } = input;
+    const record = {
+        organizationId: candidate.organizationId,
+        candidateId: candidate._id,
+        jobId: candidate.jobId,
+        interviewId: input.interviewId ?? null,
+        templateId: input.templateId ?? null,
+        to: candidate.email!,
+        subject,
+        body,
+        sentBy: input.sentBy,
+    };
+    let result: Record<string, unknown>;
     try {
         const sent = await sendTransactionalEmail({
-            to: candidate.email,
+            to: candidate.email!,
             subject,
             html: textHtml(body),
             text: body,
-            fromName: organization?.name,
-            replyTo: sender?.email,
+            fromName: input.fromName,
+            replyTo: input.replyTo,
         });
-        const delivery = await EmailDelivery.create({
-            organizationId,
-            candidateId,
-            jobId: candidate.jobId,
-            interviewId: interviewId ?? null,
-            templateId: template?._id ?? null,
-            to: candidate.email,
-            subject,
-            body,
-            status: sent.provider === 'smtp' ? 'sent' : 'preview',
+        result = {
+            status: sent.provider === 'preview' ? 'preview' : 'sent',
             provider: sent.provider,
             providerMessageId: sent.messageId ?? null,
-            sentBy: userId,
             sentAt: new Date(),
-        });
-        // A preview never reached the candidate, so it does not count as contact.
-        if (sent.provider === 'smtp') {
-            const now = new Date();
-            await Candidate.updateOne(
-                { _id: candidateId, organizationId },
-                { $set: { contactedAt: now, lastActivityAt: now } }
-            );
-            await Candidate.updateOne(
-                { _id: candidateId, organizationId, status: { $in: BEFORE_CONTACTED } },
-                { $set: { status: 'contacted' } }
-            );
-        }
-        return delivery.toJSON();
+        };
     } catch (error) {
-        const delivery = await EmailDelivery.create({
-            organizationId,
-            candidateId,
-            jobId: candidate.jobId,
-            interviewId: interviewId ?? null,
-            templateId: template?._id ?? null,
-            to: candidate.email,
-            subject,
-            body,
+        result = {
             status: 'failed',
-            provider: 'smtp',
+            provider: env.EMAIL_DELIVERY_MODE,
             error: error instanceof Error ? error.message : String(error),
-            sentBy: userId,
-        });
-        return delivery.toJSON();
+        };
     }
+    return (await EmailDelivery.create({ ...record, ...result } as any)).toJSON();
 }
+
 export async function listDeliveries(organizationId: string, candidateId: string) {
     const exists = await Candidate.exists({ _id: candidateId, organizationId });
     if (!exists) throw new NotFoundError('Candidate');
@@ -222,7 +245,7 @@ async function deliverInterviewMail(
         await EmailDelivery.create({
             ...record,
             status: 'failed',
-            provider: 'smtp',
+            provider: env.EMAIL_DELIVERY_MODE,
             error: error instanceof Error ? error.message : String(error),
         });
         throw new AppError(
@@ -233,7 +256,7 @@ async function deliverInterviewMail(
     }
     const delivery = await EmailDelivery.create({
         ...record,
-        status: sent.provider === 'smtp' ? 'sent' : 'preview',
+        status: sent.provider !== 'preview' ? 'sent' : 'preview',
         provider: sent.provider,
         providerMessageId: sent.messageId ?? null,
         sentAt: new Date(),
@@ -248,7 +271,7 @@ async function deliverInterviewMail(
                 message: message.notice,
                 link: `/interviews/${interview._id}`,
             }),
-            ...(sent.provider === 'smtp' ? [email(person.email, message.notice)] : []),
+            ...(sent.provider !== 'preview' ? [email(person.email, message.notice)] : []),
         ])
     );
     return delivery.toJSON();
@@ -299,7 +322,7 @@ export async function sendInterviewInvite(
     });
 
     // A preview never reached anyone, so it does not count as an invitation.
-    const sent = delivery.provider === 'smtp';
+    const sent = delivery.provider !== 'preview';
     await Interview.updateOne(
         { _id: interviewId, organizationId },
         {
@@ -338,13 +361,13 @@ export async function cancelInterview(organizationId: string, userId: string, in
             body: `Hello ${candidate.name},\n\nYour interview for ${job.title} on ${when} is cancelled.`,
             notice: `Cancelled: interview with ${candidate.name} for ${job.title}, ${when}`,
         });
-        return { notified: delivery.provider === 'smtp' };
+        return { notified: delivery.provider !== 'preview' };
     } catch {
         return { notified: false };
     }
 }
 
-function assertMayContact(candidate: { consentStatus?: string | null }) {
+export function assertMayContact(candidate: { consentStatus?: string | null }) {
     if (candidate.consentStatus === 'withdrawn') {
         throw new ConflictError('This candidate withdrew consent and cannot be contacted.');
     }
@@ -353,5 +376,12 @@ function render(value: string, variables: Record<string, string>) {
     return value.replace(/{{\s*(\w+)\s*}}/g, (_match, key: string) => variables[key] ?? '');
 }
 function textHtml(value: string) {
-    return `<div style="font-family:Arial,sans-serif;white-space:pre-wrap">${value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>`;
+    // Links in our own messages have to open with a click.
+    const text = value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/https?:\/\/[^\s<]+/g, link => `<a href="${link}">${link}</a>`);
+    return `<div style="font-family:Arial,sans-serif;white-space:pre-wrap">${text}</div>`;
 }

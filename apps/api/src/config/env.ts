@@ -75,7 +75,9 @@ const envSchema = z
         GOOGLE_CLIENT_ID: z.string().optional(),
 
         SMTP_HOST: z.string().optional(),
-        EMAIL_DELIVERY_MODE: z.enum(['preview', 'smtp']).default('preview'),
+        EMAIL_DELIVERY_MODE: z.enum(['preview', 'smtp', 'brevo']).default('preview'),
+        // Brevo's web API. It works where a host blocks the mail ports.
+        BREVO_API_KEY: z.string().optional(),
         SMTP_PORT: z.coerce.number().default(587),
         SMTP_USER: z.string().optional(),
         SMTP_PASS: z.string().optional(),
@@ -124,6 +126,15 @@ const envSchema = z
                 path: ['EMAIL_WEBHOOK_SECRET'],
                 message: 'EMAIL_WEBHOOK_SECRET is required when SMTP is enabled in production',
             });
+        }
+        for (const key of ['BREVO_API_KEY', 'EMAIL_FROM'] as const) {
+            if (parsedEnv.EMAIL_DELIVERY_MODE === 'brevo' && !parsedEnv[key]) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: [key],
+                    message: `${key} is required when EMAIL_DELIVERY_MODE=brevo`,
+                });
+            }
         }
         if (parsedEnv.EMAIL_DELIVERY_MODE === 'smtp' && !parsedEnv.SMTP_HOST) {
             ctx.addIssue({

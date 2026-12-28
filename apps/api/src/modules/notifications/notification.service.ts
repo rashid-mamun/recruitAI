@@ -1,3 +1,4 @@
+import { Membership } from '@/modules/organizations/membership.model';
 import { Notification } from './notification.model';
 
 export async function createNotification(input: {
@@ -17,6 +18,27 @@ export async function notifyPeople(
 ) {
     const recipients = [...new Set(userIds)].filter(id => id && id !== actorUserId);
     await Notification.insertMany(recipients.map(id => ({ ...input, recipientUserId: id })));
+}
+
+/** Tell everyone who works on hiring here. Interviewers and viewers have nothing to do with it. */
+export async function notifyRecruiters(input: {
+    organizationId: string;
+    type: string;
+    message: string;
+    link: string;
+}) {
+    const members = await Membership.find({
+        organizationId: input.organizationId,
+        role: { $in: ['owner', 'admin', 'recruiter'] },
+        status: 'active',
+    })
+        .select('userId')
+        .lean();
+    await notifyPeople(
+        members.map(member => member.userId.toString()),
+        null,
+        input
+    );
 }
 
 export async function listNotifications(organizationId: string, userId: string) {

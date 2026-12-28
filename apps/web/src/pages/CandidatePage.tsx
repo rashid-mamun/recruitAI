@@ -13,11 +13,12 @@ import {
     Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { Conversation, ReplyDialog } from '@/features/Conversation';
+import { Conversation, RejectionReminder, ReplyDialog } from '@/features/Conversation';
 import { EditCandidate } from '@/features/EditCandidate';
 import { OverrideDialog, RECOMMENDATIONS, SkillScore } from '@/features/Evaluate';
 import { InterviewForm } from '@/features/InterviewForm';
 import { InterviewRow } from '@/features/InterviewRow';
+import { Offers } from '@/features/Offers';
 import { ScoreReasons } from '@/features/ScoreReasons';
 import { StageMenu } from '@/features/StageMenu';
 import { TeamNotes } from '@/features/TeamNotes';
@@ -69,13 +70,15 @@ import {
 } from '@/ui';
 import { shortDate } from '@/utils/dates';
 import { sourceLabel } from '@/utils/sources';
+import { longWait, stageLabel } from '@/utils/stages';
 import type { Candidate, EvaluationCompetencyScore } from '@/types';
 
-type TabKey = 'summary' | 'conversation' | 'interviews' | 'notes' | 'details';
+type TabKey = 'summary' | 'conversation' | 'interviews' | 'offer' | 'notes' | 'details';
 const TAB_LABELS: Record<TabKey, string> = {
     summary: 'Summary',
     conversation: 'Conversation',
     interviews: 'Interviews',
+    offer: 'Offer',
     notes: 'Notes',
     details: 'Details',
 };
@@ -96,6 +99,7 @@ function Profile({ person }: { person: Candidate }) {
         'summary',
         ...(isInterviewer ? [] : ['conversation' as const]),
         'interviews',
+        ...(canEdit ? ['offer' as const] : []),
         'notes',
         ...(wide ? [] : ['details' as const]),
     ];
@@ -108,6 +112,7 @@ function Profile({ person }: { person: Candidate }) {
         mutationFn: () => updateCandidate(person._id, { starred: !person.starred }),
     });
     const details = <Details person={person} />;
+    const waiting = longWait(person);
 
     return (
         <>
@@ -134,10 +139,20 @@ function Profile({ person }: { person: Candidate }) {
                 }
                 actions={canEdit && <Actions person={person} tab={tab} onTab={setTab} />}
             >
-                <p>{person.headline || person.currentTitle}</p>
+                <p>
+                    {person.headline || person.currentTitle}{' '}
+                    {waiting && (
+                        <Pill tone="warn">
+                            {waiting} days in {stageLabel(person.status)}
+                        </Pill>
+                    )}
+                </p>
             </PageHead>
             <div className={wide ? 'profile' : ''}>
                 <div>
+                    {canEdit && person.status === 'rejected' && (
+                        <RejectionReminder person={person} />
+                    )}
                     <Tabs
                         label="Candidate"
                         value={tab}
@@ -147,6 +162,7 @@ function Profile({ person }: { person: Candidate }) {
                         {tab === 'summary' && <Summary person={person} />}
                         {tab === 'conversation' && <Conversation person={person} />}
                         {tab === 'interviews' && <Interviews person={person} />}
+                        {tab === 'offer' && <Offers person={person} />}
                         {tab === 'notes' && (
                             <div className="stack">
                                 {!isInterviewer && <OwnNotes person={person} />}
@@ -224,6 +240,11 @@ function Actions({
                 {early && !over && (
                     <MenuItem icon={<Plus size={16} />} onSelect={() => setOpen('interview')}>
                         Plan interview
+                    </MenuItem>
+                )}
+                {!over && (
+                    <MenuItem icon={<FileText size={16} />} onSelect={() => onTab('offer')}>
+                        Make an offer
                     </MenuItem>
                 )}
                 <MenuItem icon={<Merge size={16} />} onSelect={() => setOpen('merge')}>
@@ -348,6 +369,11 @@ function Summary({ person }: { person: Candidate }) {
             >
                 <ScoreReasons score={person.score} />
             </Panel>
+            {typeof person.sourceDetails?.message === 'string' && person.sourceDetails.message && (
+                <Panel title="Message with the application">
+                    <p className="prewrap">{person.sourceDetails.message}</p>
+                </Panel>
+            )}
             {!isInterviewer && <Evaluation person={person} />}
             <Panel title="Background">
                 <div className="stack">
@@ -613,6 +639,7 @@ function Details({ person }: { person: Candidate }) {
     ];
     const history: Array<[string, string | undefined]> = [
         ['Added', person.createdAt],
+        ['Applied', person.appliedAt ?? undefined],
         ['Scored', person.scoredAt],
         ['Contacted', person.contactedAt],
         ['Replied', person.respondedAt],

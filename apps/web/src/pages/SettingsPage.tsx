@@ -1,10 +1,12 @@
 import { useState, type ComponentType, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Navigate, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Check, Copy, Ellipsis, Plus } from 'lucide-react';
+import { Ellipsis, Plus } from 'lucide-react';
 import { setTheme, useTheme, type ThemeChoice } from '@/app/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { ScorecardFields, scorecardProblem } from '@/features/ScorecardFields';
+import { CopyLink } from '@/features/CopyLink';
+import { careersUrl } from '@/features/ShareRole';
 import { useMemberName } from '@/features/TeamNotes';
 import {
     deleteEmailTemplate,
@@ -13,15 +15,16 @@ import {
     getBilling,
     getEmailTemplates,
     getIntegrations,
+    getJobs,
     getMembers,
     getScorecardTemplates,
     inviteMember,
-    renameWorkspace,
     saveEmailTemplate,
     saveScorecardTemplate,
     sendTestEmail,
     startCheckout,
     updateMember,
+    updateWorkspace,
     type ScorecardInput,
     type TemplateInput,
 } from '@/services/api';
@@ -29,6 +32,7 @@ import { requestPasswordReset } from '@/services/auth';
 import {
     Button,
     ButtonLink,
+    Checkbox,
     Dialog,
     Empty,
     Field,
@@ -39,6 +43,7 @@ import {
     MenuItem,
     MenuLabel,
     MenuLine,
+    Meter,
     Note,
     PageHead,
     Panel,
@@ -50,7 +55,6 @@ import {
     useConfirm,
 } from '@/ui';
 import { dateTime, shortDate } from '@/utils/dates';
-import { copyText } from '@/utils/files';
 import type { CommunicationTemplate, Membership, ScorecardTemplate } from '@/types';
 
 interface Topic {
@@ -64,6 +68,7 @@ interface Topic {
 
 const TOPICS: Topic[] = [
     { key: 'workspace', label: 'Workspace', page: Workspace },
+    { key: 'careers', label: 'Careers page', page: Careers },
     { key: 'members', label: 'Members', page: Members },
     { key: 'scorecards', label: 'Scorecards', page: Scorecards },
     { key: 'templates', label: 'Email templates', page: EmailTemplates },
@@ -120,7 +125,7 @@ function Workspace() {
     const integrations = useQuery({ queryKey: ['integrations'], queryFn: getIntegrations });
     const rename = useMutation({
         mutationFn: async () => {
-            await renameWorkspace(name.trim());
+            await updateWorkspace({ name: name.trim() });
             await reload();
         },
         onSuccess: () => toast.success('Name saved.'),
@@ -223,6 +228,116 @@ function Workspace() {
                         </ul>
                     )}
                 </Loaded>
+            </Panel>
+        </div>
+    );
+}
+
+function Careers() {
+    const { user, canManage, reload } = useAuth();
+    const saved = user?.organization?.settings?.careers;
+    const savedSlug = user?.organization?.slug ?? '';
+    const [slug, setSlug] = useState(savedSlug);
+    const [about, setAbout] = useState(saved?.about ?? '');
+    const [confirms, setConfirms] = useState(saved?.confirmApplications ?? true);
+    const integrations = useQuery({ queryKey: ['integrations'], queryFn: getIntegrations });
+    const jobs = useQuery({ queryKey: ['jobs'], queryFn: () => getJobs() });
+    const open = jobs.data?.filter((job) => job.isPublic && job.status === 'active').length;
+    const save = useMutation({
+        mutationFn: async () => {
+            await updateWorkspace({
+                slug: slug.trim(),
+                careers: { about: about.trim(), confirmApplications: confirms },
+            });
+            await reload();
+        },
+        onSuccess: () => toast.success('Careers page saved.'),
+    });
+    const url = careersUrl(savedSlug);
+    return (
+        <div className="stack">
+            <Panel title="Your careers page">
+                <div className="stack">
+                    <p>
+                        {open
+                            ? `It lists ${open} open ${open === 1 ? 'role' : 'roles'} now.`
+                            : 'It is empty now. Open a role and press Publish to add it.'}
+                    </p>
+                    <CopyLink
+                        label="Link"
+                        hint="Put it on your website or social pages."
+                        url={url}
+                    />
+                    <div>
+                        <a
+                            className="btn btn--secondary"
+                            href={url}
+                            target="_blank"
+                            rel="noreferrer"
+                        >
+                            Open the page
+                        </a>
+                    </div>
+                </div>
+            </Panel>
+            <Panel title="Page settings">
+                <form
+                    className="stack"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        save.mutate();
+                    }}
+                >
+                    <Field
+                        label="Page address"
+                        hint={
+                            slug === savedSlug
+                                ? 'The last part of the link. Use small letters, numbers and dashes.'
+                                : 'Links you already shared stop working when you change this.'
+                        }
+                    >
+                        <Input
+                            value={slug}
+                            maxLength={60}
+                            readOnly={!canManage}
+                            onChange={(event) =>
+                                setSlug(
+                                    event.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+                                )
+                            }
+                        />
+                    </Field>
+                    <Field
+                        label="About the company"
+                        optional
+                        hint="Shown on the careers page and under every role."
+                    >
+                        <Textarea
+                            rows={6}
+                            maxLength={2000}
+                            readOnly={!canManage}
+                            value={about}
+                            onChange={(event) => setAbout(event.target.value)}
+                        />
+                    </Field>
+                    <Checkbox
+                        checked={confirms}
+                        disabled={!canManage}
+                        onChange={(event) => setConfirms(event.target.checked)}
+                    >
+                        Email people a short thank-you when they apply
+                    </Checkbox>
+                    {confirms && integrations.data?.email === false && (
+                        <Note>This starts once email is set up on the server.</Note>
+                    )}
+                    {canManage && (
+                        <div className="form-actions">
+                            <Button type="submit" busy={save.isPending}>
+                                Save
+                            </Button>
+                        </div>
+                    )}
+                </form>
             </Panel>
         </div>
     );
@@ -493,7 +608,6 @@ function InviteDialog({
 }
 
 function InviteLink({ invite, onClose }: { invite: InviteResult; onClose: () => void }) {
-    const [copied, setCopied] = useState(false);
     return (
         <Dialog
             title={invite.emailSent ? 'Invite sent' : 'Send them this link'}
@@ -504,26 +618,12 @@ function InviteLink({ invite, onClose }: { invite: InviteResult; onClose: () => 
             }
             onClose={onClose}
         >
-            <div className="dialog__body stack">
-                <Field
+            <div className="dialog__body">
+                <CopyLink
                     label="Invite link"
                     hint={`Works for 7 days, only for ${invite.invitedEmail}. Older links stop working.`}
-                >
-                    <Input
-                        readOnly
-                        value={invite.inviteUrl}
-                        onFocus={(event) => event.target.select()}
-                    />
-                </Field>
-            </div>
-            <div className="dialog__foot">
-                <Button
-                    variant="primary"
-                    icon={copied ? <Check size={16} /> : <Copy size={16} />}
-                    onClick={async () => setCopied(await copyText(invite.inviteUrl))}
-                >
-                    {copied ? 'Copied' : 'Copy link'}
-                </Button>
+                    url={invite.inviteUrl}
+                />
             </div>
         </Dialog>
     );
@@ -844,6 +944,8 @@ function EmailTemplateDialog({
 
 const PLANS = { free: 'Free', pro: 'Pro', enterprise: 'Enterprise' };
 
+const USAGE = { roles: 'Active roles', candidates: 'Candidates', members: 'Members' };
+
 function Billing() {
     const [params] = useSearchParams();
     const confirm = useConfirm();
@@ -880,6 +982,24 @@ function Billing() {
                                     </p>
                                 )}
                             </div>
+                            {data.usage && (
+                                <ul className="stack stack--12">
+                                    {data.usage.map(({ key, used, limit }) => (
+                                        <li key={key} className="usage">
+                                            <span>{USAGE[key]}</span>
+                                            <span className="num">
+                                                {limit === null ? `${used}` : `${used} of ${limit}`}
+                                            </span>
+                                            {limit !== null && (
+                                                <Meter
+                                                    label={USAGE[key]}
+                                                    value={Math.min(100, (used / limit) * 100)}
+                                                />
+                                            )}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
                             {integrations.data?.payments ? (
                                 <div className="row row--wrap">
                                     {(['pro', 'enterprise'] as const)
@@ -920,6 +1040,7 @@ function Billing() {
 const ACTIONS: Record<string, string> = {
     'billing.checkout_started': 'started a payment',
     'billing.plan_changed': 'changed the plan',
+    'candidate.applied': 'received an application',
     'candidate.created': 'added a candidate',
     'candidate.email_sent': 'emailed a candidate',
     'candidate.exported': 'downloaded a candidate’s data',
@@ -932,14 +1053,24 @@ const ACTIONS: Record<string, string> = {
     'evaluation.reviewed': 'checked a scorecard',
     'evaluation.score_overridden': 'changed a score',
     'hiring_decision.created': 'made a hiring decision',
+    'interview.booking_link_created': 'made a link to choose an interview time',
+    'interview.booking_sent': 'let a candidate choose an interview time',
     'interview.cancelled': 'cancelled an interview',
     'interview.deleted': 'deleted an interview',
     'interview.invite_previewed': 'prepared an interview invite',
     'interview.invite_sent': 'sent an interview invite',
+    'job.published': 'published a role',
+    'job.unpublished': 'stopped applications for a role',
     'job.deleted': 'archived a role',
     'member.invited': 'invited a member',
     'member.joined': 'joined the workspace',
     'member.updated': 'changed a member’s access',
+    'offer.accepted': 'recorded an accepted offer',
+    'offer.created': 'wrote an offer',
+    'offer.declined': 'recorded a declined offer',
+    'offer.sent': 'sent an offer',
+    'offer.withdrawn': 'withdrew an offer',
+    'organization.updated': 'changed the careers page',
     'organization.renamed': 'renamed the workspace',
     'review.created': 'asked for a review',
     'review.updated': 'answered a review',

@@ -7,6 +7,7 @@ import { FindCandidates } from '@/features/FindCandidates';
 import { Pipeline } from '@/features/Pipeline';
 import { RoleBrief } from '@/features/RoleBrief';
 import { RoleMenu } from '@/features/RoleMenu';
+import { ShareRole } from '@/features/ShareRole';
 import { useTab } from '@/hooks/useQueryParams';
 import { getJob } from '@/services/api';
 import { Loaded, PageHead, Pill, Tabs } from '@/ui';
@@ -30,6 +31,7 @@ export default function RolePage() {
                         actions={
                             canEdit && (
                                 <>
+                                    <ShareRole job={role} />
                                     <FindCandidates job={role} />
                                     <AddCandidatesButton jobId={role._id} variant="primary" />
                                     <RoleMenu job={role} onArchived={() => navigate('/jobs')} />
@@ -43,6 +45,9 @@ export default function RolePage() {
                                 <Pill tone="warn">
                                     {role.status === 'paused' ? 'Paused' : 'Closed'}
                                 </Pill>
+                            )}
+                            {role.status === 'active' && role.isPublic && (
+                                <Pill tone="good">Public</Pill>
                             )}
                         </p>
                     </PageHead>

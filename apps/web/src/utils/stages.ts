@@ -1,4 +1,5 @@
-import type { CandidateStatus } from '@/types';
+import { daysSince } from './dates';
+import type { Candidate, CandidateStatus } from '@/types';
 
 type Tone = 'good' | 'info' | 'warn' | 'danger';
 
@@ -18,6 +19,15 @@ export const STAGES: ReadonlyArray<{ key: CandidateStatus; label: string; tone?:
 /** Sourced and new are the same stage to a recruiter. */
 export function normalizeStage(status: CandidateStatus): CandidateStatus {
     return status === 'sourced' ? 'new' : status;
+}
+
+/** Days in a stage where someone still has to act. Short waits are normal, so those give nothing. */
+export function longWait(
+    person: Pick<Candidate, 'status' | 'stageSince' | 'lastActivityAt' | 'createdAt'>,
+): number | null {
+    if (['hired', 'rejected', 'not_interested'].includes(person.status)) return null;
+    const days = daysSince(person.stageSince ?? person.lastActivityAt ?? person.createdAt);
+    return days >= 7 ? days : null;
 }
 
 const find = (status: CandidateStatus) =>

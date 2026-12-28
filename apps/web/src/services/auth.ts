@@ -52,6 +52,9 @@ export async function confirmPasswordReset(token: string, password: string): Pro
     await api.post('/api/auth/password-reset/confirm', { token, password });
 }
 
+export const sendVerification = () => api.post('/api/auth/verify-email/send');
+export const verifyEmail = (key: string) => api.post('/api/auth/verify-email', { key });
+
 export async function logout(redirect = true) {
     const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
     try {

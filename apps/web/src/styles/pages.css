@@ -999,3 +999,175 @@ details .evidence {
         margin-left: auto;
     }
 }
+
+/* Link with a copy button */
+.copy-link {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+}
+
+.copy-link .btn {
+    align-self: start;
+    margin-top: 25px;
+}
+
+.usage {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+}
+
+.usage .meter {
+    grid-column: 1 / -1;
+}
+
+.gap-above-lg {
+    margin-top: 20px;
+}
+
+/* Pages candidates open */
+.site--company {
+    background: var(--bg);
+}
+
+.site--company .site__head,
+.site--company .site__foot,
+.site--company main {
+    max-width: 1040px;
+}
+
+.site--narrow .site__head,
+.site--narrow .site__foot,
+.site--narrow main {
+    max-width: 640px;
+}
+
+.site--company main {
+    padding-block: 32px;
+}
+
+.site--company .site__head {
+    min-height: 68px;
+}
+
+.site--company h1 {
+    font-size: clamp(26px, 4vw, 34px);
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+}
+
+.careers {
+    max-width: 720px;
+}
+
+.careers__role {
+    color: inherit;
+    text-decoration: none;
+}
+
+.apply {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    align-items: start;
+    gap: 48px;
+}
+
+.apply article {
+    font-size: 16px;
+    line-height: 1.6;
+}
+
+.apply .panel__body {
+    padding: 24px;
+    scroll-margin-top: 16px;
+}
+
+.apply__jump {
+    display: none;
+}
+
+.letter {
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 16px;
+    line-height: 1.6;
+}
+
+.slots {
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.slots legend {
+    margin-bottom: 8px;
+    font-weight: 600;
+}
+
+.slot {
+    position: relative;
+}
+
+.slot input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.slot span {
+    display: grid;
+    place-items: center;
+    min-width: 104px;
+    min-height: 44px;
+    padding-inline: 16px;
+    border: 1px solid var(--line-input);
+    border-radius: var(--r2);
+    background: var(--panel);
+}
+
+.slot input:hover + span {
+    border-color: var(--accent);
+}
+
+.slot input:checked + span {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+}
+
+.slot input:focus-visible + span {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+@media (max-width: 899px) {
+    .apply {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 32px;
+    }
+
+    .apply__jump {
+        display: inline-flex;
+        justify-self: start;
+        margin-top: 8px;
+    }
+}
+
+@media (max-width: 639px) {
+    .site--company main {
+        padding-block: 16px;
+    }
+
+    .site--company .site__head,
+    .site--company .site__foot,
+    .site--company main {
+        padding-inline: 16px;
+    }
+
+    .apply .panel__body {
+        padding: 16px;
+    }
+}

@@ -21,7 +21,7 @@ const EmailDeliverySchema = new Schema(
             required: true,
             index: true,
         },
-        provider: { type: String, enum: ['smtp', 'preview'], required: true },
+        provider: { type: String, enum: ['smtp', 'brevo', 'preview'], required: true },
         providerMessageId: { type: String, default: null, index: true },
         error: { type: String, default: null },
         sentBy: { type: String, required: true },

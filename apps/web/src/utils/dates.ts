@@ -16,6 +16,24 @@ export const dateTime = format({
     minute: '2-digit',
 });
 
+/** A day without a time, such as a start date. It is the same day everywhere. */
+export const calendarDay = format({
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+});
+
+/** Text for a date field, for the day it is here. */
+export const toDay = (value: When) => toZone(value, localTimeZone()).slice(0, 10);
+
+/** The last moment of a chosen day, here. */
+export const endOfDay = (day: string) => new Date(`${day}T23:59:59.999`);
+
+/** Whole days since a moment. */
+export const daysSince = (value: When) =>
+    Math.floor((Date.now() - new Date(value).getTime()) / 86_400_000);
+
 const dayKey = (value: When) => new Date(value).toDateString();
 
 /** Today, Tomorrow or the date. */

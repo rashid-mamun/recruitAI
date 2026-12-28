@@ -175,6 +175,11 @@ export async function updateInterview(
     if (dto.interviewerIds) await assertInterviewers(dto.interviewerIds, organizationId);
 
     interview.set(dto);
+    if (interview.isModified('proposedTimes')) {
+        // The candidate has not been told about the new times yet.
+        interview.bookingNote = '';
+        interview.bookingSentAt = null;
+    }
     const detailsChanged = ['scheduledAt', 'durationMinutes', 'location', 'title'].some(field =>
         interview.isModified(field)
     );
@@ -200,7 +205,7 @@ async function assertInterviewers(userIds: string[], organizationId?: string) {
     }
 }
 
-async function markScheduling(candidateId: string) {
+export async function markScheduling(candidateId: string) {
     await Candidate.updateOne(
         { _id: candidateId, status: { $in: BEFORE_SCHEDULING } },
         { $set: { status: 'scheduling', lastActivityAt: new Date() } }

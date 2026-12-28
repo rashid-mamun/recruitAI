@@ -27,19 +27,19 @@ export const getCurrentOrganization = asyncHandler(async (req: Request, res: Res
 
 export const updateOrganization = asyncHandler(async (req: Request, res: Response) => {
     const { userId, organizationId } = getAuthUser(req);
-    const { name } = updateOrganizationSchema.parse(req.body);
-    const { before, organization } = await OrganizationService.renameOrganization(
+    const dto = updateOrganizationSchema.parse(req.body);
+    const { before, organization } = await OrganizationService.updateOrganization(
         userId!,
         organizationId!,
-        name
+        dto
     );
     await recordAuditLog({
         req,
-        action: 'organization.renamed',
+        action: dto.name ? 'organization.renamed' : 'organization.updated',
         resourceType: 'organization',
         resourceId: organizationId,
         before: { name: before },
-        after: { name },
+        after: { name: organization.name, ...(dto.careers ? { careers: dto.careers } : {}) },
     });
     res.json({ success: true, data: organization });
 });

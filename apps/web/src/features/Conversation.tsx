@@ -165,6 +165,59 @@ export function Conversation({ person }: { person: Candidate }) {
     );
 }
 
+const REJECTION = {
+    subject: 'Your application for {{jobTitle}}',
+    body: 'Hello {{candidateName}},\n\nThank you for your interest in {{jobTitle}} and for the time you gave us. We have decided to go on with other candidates.\n\nWe wish you all the best, and hope you will apply again when another role fits.\n\nKind regards,\n{{companyName}}',
+};
+
+const fillIn = (text: string, name: string, job = '', company = '') =>
+    text
+        .replace(/{{\s*candidateName\s*}}/g, name)
+        .replace(/{{\s*jobTitle\s*}}/g, job)
+        .replace(/{{\s*companyName\s*}}/g, company);
+
+/** A rejected person who was not told yet is easy to forget. */
+export function RejectionReminder({ person }: { person: Candidate }) {
+    const { user } = useAuth();
+    const [writing, setWriting] = useState(false);
+    const job = useQuery({ queryKey: ['job', person.jobId], queryFn: () => getJob(person.jobId) });
+    const templates = useQuery({ queryKey: ['email-templates'], queryFn: getEmailTemplates });
+    const emails = useQuery({
+        queryKey: ['emails', person._id],
+        queryFn: () => getEmailDeliveries(person._id),
+    });
+    if (!person.email || person.consentStatus === 'withdrawn') return null;
+    if (!person.stageSince || !emails.data || !job.data || templates.isPending) return null;
+    const told = emails.data.some(
+        (email) =>
+            ['sent', 'delivered', 'replied'].includes(email.status) &&
+            email.createdAt > person.stageSince!,
+    );
+    if (told && !writing) return null;
+    const text = templates.data?.find((item) => item.kind === 'rejection') ?? REJECTION;
+    const fill = (value: string) =>
+        fillIn(value, person.name, job.data.title, user?.organization?.name);
+    return (
+        <div className="gap-below">
+            <Note>
+                <div className="row row--between row--wrap">
+                    <span>{person.name} has not been told about the decision yet.</span>
+                    <Button size="sm" icon={<Mail size={14} />} onClick={() => setWriting(true)}>
+                        Write email
+                    </Button>
+                </div>
+            </Note>
+            {writing && (
+                <EmailDialog
+                    person={person}
+                    start={{ subject: fill(text.subject), body: fill(text.body) }}
+                    onClose={() => setWriting(false)}
+                />
+            )}
+        </div>
+    );
+}
+
 function EmailEntry({ email }: { email: EmailDelivery }) {
     const status = DELIVERY[email.status];
     return (
@@ -175,7 +228,8 @@ function EmailEntry({ email }: { email: EmailDelivery }) {
             </div>
             <p className="prewrap">{email.body}</p>
             <p className="caption">
-                Email to {email.to}, {dateTime(email.createdAt)}
+                {email.sentBy === 'automatic' ? 'Automatic email' : 'Email'} to {email.to},{' '}
+                {dateTime(email.createdAt)}
             </p>
         </li>
     );
@@ -275,10 +329,7 @@ function EmailDialog({
     const ready = subjectText.trim() && body.trim();
 
     const fill = (text: string) =>
-        text
-            .replace(/{{\s*candidateName\s*}}/g, person.name)
-            .replace(/{{\s*jobTitle\s*}}/g, job.data?.title ?? '')
-            .replace(/{{\s*companyName\s*}}/g, user?.organization?.name ?? '');
+        fillIn(text, person.name, job.data?.title, user?.organization?.name);
     const send = useMutation({
         mutationFn: async () => {
             const delivery = await sendCandidateEmail(person._id, {

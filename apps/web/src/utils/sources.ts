@@ -1,5 +1,6 @@
 const LABELS: Record<string, string> = {
     manual: 'Added by hand',
+    careers: 'Careers page',
     import: 'CSV file',
     mock: 'Sample people',
     serper: 'Web search',

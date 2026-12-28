@@ -2,7 +2,9 @@ import type { Request, Response } from 'express';
 import { AppError, asyncHandler } from '@/middleware/errorHandler';
 import { recordAuditLog } from '@/modules/audit/audit.service';
 import * as InterviewService from './interview.service';
+import { shareBookingLink as shareLink } from './booking.service';
 import {
+    bookingLinkSchema,
     createInterviewSchema,
     interviewQuerySchema,
     transcriptBodySchema,
@@ -32,6 +34,19 @@ export const createInterview = asyncHandler(async (req: Request, res: Response) 
     await notifyInterviewers(req, interview, dto.interviewerIds);
     const clashes = await InterviewService.findClashes(interview, organizationId);
     res.status(201).json({ success: true, data: interview, clashes });
+});
+
+export const shareBookingLink = asyncHandler(async (req: Request, res: Response) => {
+    const { send } = bookingLinkSchema.parse(req.body ?? {});
+    const { organizationId, userId } = getAuthUser(req);
+    const data = await shareLink(req.params.id, organizationId!, userId!, send);
+    await recordAuditLog({
+        req,
+        action: data.sent ? 'interview.booking_sent' : 'interview.booking_link_created',
+        resourceType: 'interview',
+        resourceId: req.params.id,
+    });
+    res.json({ success: true, data });
 });
 
 export const listInterviews = asyncHandler(async (req: Request, res: Response) => {

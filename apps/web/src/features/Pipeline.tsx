@@ -28,7 +28,7 @@ import {
     Toggles,
 } from '@/ui';
 import { timeAgo } from '@/utils/dates';
-import { normalizeStage, STAGES } from '@/utils/stages';
+import { normalizeStage, STAGES, longWait } from '@/utils/stages';
 import { AddCandidatesButton } from './AddCandidates';
 import { CandidatePreview } from './CandidatePreview';
 import { StageMenu } from './StageMenu';
@@ -278,6 +278,7 @@ function CardText({ person, button }: { person: Candidate; button?: boolean }) {
             <span className="caption clamp-2">{person.headline || person.currentTitle}</span>
             <span className="row caption">
                 {awaitingScore(person) ? 'Scoring…' : <Score value={person.score?.value} />}
+                {longWait(person) && <span>{longWait(person)} days here</span>}
             </span>
         </div>
     );

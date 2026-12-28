@@ -1,9 +1,21 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQueryParams } from '@/hooks/useQueryParams';
-import { downloadAnalytics, getAnalytics, getJobs } from '@/services/api';
-import { Button, Empty, Field, Input, Loaded, PageHead, Panel, Score, Select } from '@/ui';
+import { downloadAnalytics, getAnalytics, getJobs, getStageReport } from '@/services/api';
+import {
+    Button,
+    Empty,
+    Field,
+    Input,
+    Loaded,
+    PageHead,
+    Panel,
+    Score,
+    Select,
+    StagePill,
+} from '@/ui';
 import { sourceLabel } from '@/utils/sources';
 import type { HiringAnalytics } from '@/types';
 
@@ -104,7 +116,81 @@ export default function ReportsPage() {
                     )
                 }
             </Loaded>
+            <Waiting jobId={filters.jobId} />
         </>
+    );
+}
+
+const days = (value: number | null) =>
+    value === null ? 'Not known yet' : `${value} ${value === 1 ? 'day' : 'days'}`;
+
+function Waiting({ jobId }: { jobId?: string }) {
+    const stages = useQuery({
+        queryKey: ['analytics', 'stages', jobId],
+        queryFn: () => getStageReport(jobId),
+    });
+    return (
+        <Panel title="Where people wait now" className="gap-above-lg" flush>
+            <Loaded query={stages}>
+                {(rows) =>
+                    rows.every((row) => row.people === 0) ? (
+                        <Empty compact title="Nobody is waiting" />
+                    ) : (
+                        <div className="table-wrap">
+                            <table className="table table--cards waiting">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Stage</th>
+                                        <th scope="col" className="num">
+                                            People
+                                        </th>
+                                        <th scope="col" className="num">
+                                            Average wait
+                                        </th>
+                                        <th scope="col" className="num">
+                                            Usually takes
+                                        </th>
+                                        <th scope="col">Waiting longest</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {rows
+                                        .filter((row) => row.people > 0)
+                                        .map((row) => (
+                                            <tr key={row.status}>
+                                                <td className="cell-main">
+                                                    <StagePill status={row.status} />
+                                                </td>
+                                                <td className="num" data-label="People">
+                                                    {row.people}
+                                                </td>
+                                                <td className="num" data-label="Average wait">
+                                                    {days(row.averageDays)}
+                                                </td>
+                                                <td className="num" data-label="Usually takes">
+                                                    {days(row.averageDaysToMove)}
+                                                </td>
+                                                <td className="cell-wide">
+                                                    {row.longest && (
+                                                        <>
+                                                            <Link
+                                                                to={`/candidates/${row.longest.candidateId}`}
+                                                            >
+                                                                {row.longest.name}
+                                                            </Link>
+                                                            , {days(row.longest.days)}
+                                                        </>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )
+                }
+            </Loaded>
+        </Panel>
     );
 }
 

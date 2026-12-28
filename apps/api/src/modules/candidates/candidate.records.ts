@@ -7,6 +7,8 @@ import { Evaluation } from '@/modules/evaluations/evaluation.model';
 import { CandidateReport } from '@/modules/reports/candidate-report.model';
 import { HiringDecision } from '@/modules/decisions/hiring-decision.model';
 import { EmailDelivery } from '@/modules/communications/email-delivery.model';
+import { Offer } from '@/modules/offers/offer.model';
+import { StageChange } from './stage-change.model';
 import { Task } from '@/modules/tasks/task.model';
 import { Comment } from '@/modules/collaboration/comment.model';
 import { Review } from '@/modules/collaboration/review.model';
@@ -28,6 +30,8 @@ const LINKED: Record<string, mongoose.Model<any>> = {
     reports: CandidateReport,
     decisions: HiringDecision,
     emails: EmailDelivery,
+    offers: Offer,
+    stageChanges: StageChange,
     tasks: Task,
 };
 

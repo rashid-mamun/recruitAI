@@ -11,9 +11,11 @@ import './styles/shell.css';
 import './styles/pages.css';
 import App from './App';
 import { startTheme } from './app/theme';
+import { wakeServer } from './services/api';
 import { queryClient } from './services/queryClient';
 
 startTheme();
+wakeServer();
 
 createRoot(document.getElementById('root')!).render(
     <StrictMode>

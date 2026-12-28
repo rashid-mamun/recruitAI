@@ -4,6 +4,7 @@ import { Candidate } from './candidate.model';
 import { scoreCandidate } from './candidate.service';
 import { parseResume } from './resume-parser';
 import { newCandidateSchema, type CreateCandidateDto, type NewCandidate } from './candidate.schema';
+import { assertRoom } from '@/modules/organizations/plan-limits';
 import { Job } from '@/modules/jobs/job.model';
 import { logger } from '@/config/logger';
 import { extractDocumentText } from '@/modules/files/document-text';
@@ -35,6 +36,7 @@ export async function readResume(file: ResumeFile) {
 export async function createCandidate(dto: CreateCandidateDto, actor: Actor): Promise<ICandidate> {
     const { jobId, resume, score, ...details } = dto;
     await findJob(jobId, actor.organizationId);
+    await assertRoom(actor.organizationId, 'candidates');
     if (resume) assertResumeFile(resume.mimeType, Buffer.from(resume.contentBase64, 'base64'));
 
     const known = await findExisting(jobId, actor.organizationId, [details]);
@@ -114,6 +116,7 @@ export async function importCandidates(
     if (dto.preview || accepted.length === 0) {
         return { rows, ready: accepted.length, added: 0, ignoredColumns };
     }
+    await assertRoom(actor.organizationId, 'candidates', accepted.length);
     const created = await Candidate.insertMany(
         accepted.map(person =>
             newRecord({ ...person, source: person.source || 'import' }, jobId, actor)
@@ -249,7 +252,7 @@ function newRecord(details: NewCandidate, jobId: string, actor: Actor) {
 }
 
 /** The people are already saved, so a queue problem must not look like a failed save. */
-async function queueScores(candidateIds: string[], organizationId: string) {
+export async function queueScores(candidateIds: string[], organizationId: string) {
     try {
         for (const id of candidateIds) await scoreCandidate(id, false, organizationId);
     } catch (error) {

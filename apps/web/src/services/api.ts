@@ -3,9 +3,12 @@ import { saveBlob, toUpload } from '@/utils/files';
 import type {
     ApiSuccess,
     AuditLog,
+    Booking,
     Candidate,
     CandidateComparison,
     CandidateReport,
+    CareersInfo,
+    CareersSettings,
     Clash,
     CollaborationResourceType,
     Comment,
@@ -25,11 +28,15 @@ import type {
     JobStats,
     Membership,
     Message,
+    Offer,
+    OfferView,
+    OpenRole,
     Organization,
     PaginatedResponse,
     Review,
     ScorecardCompetency,
     ScorecardTemplate,
+    StageReportRow,
     TodayData,
     TranscriptSegment,
 } from '@/types';
@@ -89,7 +96,8 @@ function errorMessage(error: any): string {
 
 export const api = axios.create({
     baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
-    timeout: 30_000,
+    // A free server sleeps when nobody uses it and takes about a minute to start again.
+    timeout: 90_000,
     headers: { 'Content-Type': 'application/json' },
 });
 
@@ -127,7 +135,7 @@ export function refreshAccessToken(failedToken: string | null): Promise<string |
             const res = await axios.post(
                 '/api/auth/refresh',
                 { refreshToken },
-                { baseURL: api.defaults.baseURL, timeout: 30_000 },
+                { baseURL: api.defaults.baseURL, timeout: 90_000 },
             );
             const { token, refreshToken: nextRefreshToken } = res.data?.data ?? res.data ?? {};
             if (!token || !nextRefreshToken) return null;
@@ -187,6 +195,9 @@ api.interceptors.response.use(
     },
 );
 
+/** Start a sleeping server while the person is still reading or typing. */
+export const wakeServer = () => void api.get('/health/live').catch(() => undefined);
+
 type Params = Record<string, unknown>;
 const get = <T>(url: string, params?: Params) =>
     api.get<ApiSuccess<T>>(url, { params }).then((r) => r.data.data);
@@ -244,6 +255,8 @@ export const updateJob = (id: string, dto: Partial<JobInput>) => patch<Job>(`/ap
 export const archiveJob = (id: string) => remove(`/api/jobs/${id}`);
 export const restoreJob = (id: string) => post<Job>(`/api/jobs/${id}/restore`);
 export const duplicateJob = (id: string) => post<Job>(`/api/jobs/${id}/duplicate`);
+export const publishJob = (id: string, isPublic: boolean) =>
+    put<Job>(`/api/jobs/${id}/publication`, { isPublic });
 export const getJobStats = (id: string) => get<JobStats>(`/api/jobs/${id}/stats`);
 export const startSourcing = (jobId: string, dto: { query?: string; limit: number }) =>
     post<StartedTask>(`/api/jobs/${jobId}/sourcing-tasks`, dto);
@@ -359,7 +372,13 @@ export interface InterviewFilters {
 export type InterviewInput = Pick<
     Interview,
     'title' | 'round' | 'type' | 'durationMinutes' | 'notes'
-> & { scheduledAt: string | null; interviewerIds: string[]; location: string; timezone: string };
+> & {
+    scheduledAt: string | null;
+    proposedTimes: string[];
+    interviewerIds: string[];
+    location: string;
+    timezone: string;
+};
 
 export const getInterviews = (filters: InterviewFilters = {}) =>
     getPage<Interview>('/api/interviews', { ...filters });
@@ -385,6 +404,9 @@ export const inviteToInterview = (id: string) =>
     post<{ delivery: EmailDelivery; calendarEventUrl: string; sent: boolean }>(
         `/api/interviews/${id}/invite`,
     );
+/** The link where the candidate chooses a time, and an email with it when `send` is set. */
+export const shareBookingLink = (id: string, send: boolean) =>
+    post<{ url: string; sent: boolean }>(`/api/interviews/${id}/booking-link`, { send });
 export const cancelInterview = (id: string) =>
     post<{ notified: boolean }>(`/api/interviews/${id}/cancel`);
 export const saveTranscript = (id: string, transcriptText: string) =>
@@ -392,6 +414,21 @@ export const saveTranscript = (id: string, transcriptText: string) =>
 export const uploadInterviewAudio = async (id: string, file: File) =>
     post<FileAsset>(`/api/interviews/${id}/audio`, await toUpload(file), UPLOAD_TIMEOUT);
 export const analyzeInterview = (id: string) => post<StartedTask>(`/api/interviews/${id}/analyze`);
+
+// ─── Offers ─────
+export type OfferInput = Pick<Offer, 'title' | 'salary' | 'letter'> & {
+    startDate: string | null;
+    expiresAt: string | null;
+};
+export const getOffers = (candidateId: string) =>
+    get<Offer[]>(`/api/candidates/${candidateId}/offers`);
+export const createOffer = (candidateId: string, dto: OfferInput) =>
+    post<Offer>(`/api/candidates/${candidateId}/offers`, dto);
+export const updateOffer = (id: string, dto: OfferInput) => patch<Offer>(`/api/offers/${id}`, dto);
+export const deleteOffer = (id: string) => remove(`/api/offers/${id}`);
+export const sendOffer = (id: string, email: boolean) =>
+    post<Offer>(`/api/offers/${id}/send`, { email });
+export const withdrawOffer = (id: string) => post<Offer>(`/api/offers/${id}/withdraw`);
 
 // ─── Scorecards and evaluations ─────
 export interface ScorecardInput {
@@ -448,6 +485,8 @@ export interface AnalyticsFilters {
 }
 export const getAnalytics = (filters: AnalyticsFilters) =>
     get<HiringAnalytics>('/api/analytics', { ...filters });
+export const getStageReport = (jobId?: string) =>
+    get<StageReportRow[]>('/api/analytics/stages', { jobId });
 export const downloadAnalytics = (filters: AnalyticsFilters) =>
     save('/api/analytics.csv', 'hiring-report.csv', { ...filters });
 
@@ -487,8 +526,8 @@ export const getMyWorkspaces = () =>
     get<{ memberships: Array<Membership & { organization: Organization | null }> }>(
         '/api/organizations',
     ).then((result) => result.memberships);
-export const renameWorkspace = (name: string) =>
-    patch<Organization>('/api/organizations/current', { name });
+export const updateWorkspace = (dto: { name?: string; slug?: string; careers?: CareersSettings }) =>
+    patch<Organization>('/api/organizations/current', dto);
 export const getMembers = () => get<Membership[]>('/api/organizations/current/members');
 export const inviteMember = (dto: { email: string; role: Membership['role'] }) =>
     post<Membership & { inviteUrl: string; emailSent: boolean }>(
@@ -504,9 +543,16 @@ export const previewInvite = (token: string) =>
 export const acceptInvite = (token: string) =>
     post<Membership>('/api/organizations/invites/accept', { token });
 export const getBilling = () =>
-    get<Pick<Organization, 'plan' | 'subscriptionStatus' | 'currentPeriodEnd'>>(
-        '/api/billing/status',
-    );
+    get<
+        Pick<Organization, 'plan' | 'subscriptionStatus' | 'currentPeriodEnd'> & {
+            /** Only when plans have limits here. */
+            usage: Array<{
+                key: 'roles' | 'candidates' | 'members';
+                used: number;
+                limit: number | null;
+            }> | null;
+        }
+    >('/api/billing/status');
 export const startCheckout = (plan: 'pro' | 'enterprise') =>
     post<{ checkoutUrl: string; mode: 'manual' | 'stripe' }>('/api/billing/checkout', { plan });
 export const getAuditLogs = (params: { resourceType?: string; limit?: number }) =>
@@ -527,3 +573,34 @@ export const sendPublicRequest = (
     kind: 'demo-requests' | 'contact',
     dto: { name: string; email: string; company: string; message: string },
 ) => post<unknown>(`/api/public/${kind}`, { ...dto, sourcePage: '/contact' });
+
+export const getCareersPage = (slug: string) => get<CareersInfo>(`/api/public/careers/${slug}`);
+export const getOpenRole = (slug: string, jobId: string) =>
+    get<OpenRole>(`/api/public/careers/${slug}/jobs/${jobId}`);
+export const applyForRole = (
+    slug: string,
+    jobId: string,
+    dto: {
+        name: string;
+        email: string;
+        phone: string;
+        linkedinUrl: string;
+        portfolioUrl: string;
+        message: string;
+        website: string;
+        consent: boolean;
+        resume: FileUpload;
+    },
+) => post<unknown>(`/api/public/careers/${slug}/jobs/${jobId}/apply`, dto, UPLOAD_TIMEOUT);
+
+// ─── Links candidates get. The key goes in the body, so it stays out of server logs ─────
+export const getBooking = (key: string) => post<Booking>('/api/public/bookings/view', { key });
+export const chooseInterviewTime = (key: string, time: string) =>
+    post<{ invited: boolean }>('/api/public/bookings/choose', { key, time });
+export const askForOtherTimes = (key: string, note: string) =>
+    post<unknown>('/api/public/bookings/other-times', { key, note });
+export const getOffer = (key: string) => post<OfferView>('/api/public/offers/view', { key });
+export const acceptOffer = (key: string, name: string) =>
+    post<OfferView>('/api/public/offers/accept', { key, name });
+export const declineOffer = (key: string, note: string) =>
+    post<OfferView>('/api/public/offers/decline', { key, note });

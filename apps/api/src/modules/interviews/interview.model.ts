@@ -89,6 +89,12 @@ const InterviewSchema = new Schema<IInterviewDocument>(
         },
         location: { type: String, default: '', trim: true, maxlength: 500 },
         timezone: { type: String, default: 'UTC' },
+        /** Times the candidate can choose from. */
+        proposedTimes: { type: [Date], default: [] },
+        bookingBy: { type: String, default: null },
+        bookingSentAt: { type: Date, default: null },
+        /** What the candidate wrote when none of the times suited them. */
+        bookingNote: { type: String, default: '', maxlength: 1000 },
         calendarEventUrl: { type: String, default: null },
         inviteSentAt: { type: Date, default: null },
         inviteOutdated: { type: Boolean, default: false },

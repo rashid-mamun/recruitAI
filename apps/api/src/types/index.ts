@@ -40,6 +40,7 @@ export interface IUser {
     googleId?: string;
     password?: string;
     emailVerified?: boolean;
+    verificationSentAt?: Date | null;
     failedLoginAttempts?: number;
     lockedUntil?: Date | null;
     resetPasswordTokenHash?: string | null;
@@ -99,6 +100,9 @@ export interface IJob {
     status: JobStatus;
     sourcingQueries: string[];
     candidateCount?: number;
+    isPublic?: boolean;
+    publishedAt?: Date | null;
+    publishedBy?: string | null;
     deletedAt?: Date | null;
     createdAt: Date;
     updatedAt: Date;
@@ -145,6 +149,8 @@ export interface ICandidate {
     lastActivityAt?: Date | null;
     status: CandidateStatus;
     score?: ICandidateScore;
+    stageSince?: Date;
+    appliedAt?: Date | null;
     scoredAt?: Date;
     contactedAt?: Date | null;
     respondedAt?: Date | null;
@@ -193,6 +199,10 @@ export interface IInterview {
     location?: string;
     /** Time zone the invitation is written in, such as Asia/Dhaka. */
     timezone?: string;
+    proposedTimes?: Date[];
+    bookingBy?: string | null;
+    bookingSentAt?: Date | null;
+    bookingNote?: string;
     calendarEventUrl?: string | null;
     inviteSentAt?: Date | null;
     /** True when the details changed after the invitation went out. */

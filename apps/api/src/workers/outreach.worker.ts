@@ -9,7 +9,7 @@ import { Candidate } from '@/modules/candidates/candidate.model';
 import { Job as JobModel } from '@/modules/jobs/job.model';
 import { Message } from '@/modules/candidates/message.model';
 import { markProcessing, markCompleted, markFailed } from '@/modules/tasks/task.service';
-import { sendTaskCompletedEmail, sendTaskFailedEmail } from '@/services/email.service';
+import { sendTaskFailedEmail } from '@/services/email.service';
 import { NotFoundError } from '@/middleware/errorHandler';
 import type { OutreachJobData } from '@/queues';
 
@@ -120,17 +120,6 @@ export function startOutreachWorker(): Worker {
             });
 
             await job.updateProgress(100);
-
-            await sendTaskCompletedEmail({
-                taskType: 'outreach',
-                taskId,
-                result: {
-                    candidateId,
-                    messageId: message._id.toString(),
-                    channel: 'linkedin',
-                    source: usedFallback ? 'fallback' : 'ai',
-                },
-            });
 
             logger.info('OutreachWorker: completed', { candidateId, messageId: message._id });
             return { messageId: message._id.toString() };

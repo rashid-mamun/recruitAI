@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CalendarX, Ellipsis, FileAudio, Pencil, Sparkles, Trash2 } from 'lucide-react';
+import {
+    CalendarX,
+    Ellipsis,
+    FileAudio,
+    Link as LinkIcon,
+    Pencil,
+    Sparkles,
+    Trash2,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { BookingLink } from '@/features/BookingLink';
 import { RECOMMENDATIONS } from '@/features/Evaluate';
 import { InterviewForm } from '@/features/InterviewForm';
 import { InterviewStatusPill } from '@/features/InterviewRow';
@@ -18,6 +27,7 @@ import {
     getInterview,
     inviteToInterview,
     saveTranscript,
+    shareBookingLink,
     updateInterview,
     uploadInterviewAudio,
     downloadFile,
@@ -103,6 +113,16 @@ function InterviewView({ interview, transcriptSegments, analysis }: Details) {
                     {interview.jobTitle && ` for ${interview.jobTitle}`}
                 </p>
             </PageHead>
+            {interview.status === 'draft' && interview.bookingNote && (
+                <div className="gap-below">
+                    <Note tone="warn">
+                        <p className="strong">
+                            {interview.candidateName ?? 'The candidate'} needs other times
+                        </p>
+                        <p className="prewrap">{interview.bookingNote}</p>
+                    </Note>
+                </div>
+            )}
             <Summary interview={interview} />
             {wide && (
                 <div className="split split--even interview-body">
@@ -173,6 +193,15 @@ function Summary({ interview }: { interview: Interview }) {
                                 </span>
                             )}
                         </>
+                    ) : interview.status === 'draft' && interview.proposedTimes?.length ? (
+                        <>
+                            The candidate can choose from:
+                            <ul>
+                                {interview.proposedTimes.map((moment) => (
+                                    <li key={moment}>{dateTime(moment)}</li>
+                                ))}
+                            </ul>
+                        </>
                     ) : (
                         'No time yet'
                     )}
@@ -203,7 +232,9 @@ function Actions({ interview }: { interview: Interview }) {
     const confirm = useConfirm();
     const navigate = useNavigate();
     const [editing, setEditing] = useState(false);
+    const [linking, setLinking] = useState(false);
     const planned = interview.status === 'scheduled';
+    const choosing = interview.status === 'draft' && Boolean(interview.proposedTimes?.length);
     const open = planned || interview.status === 'draft';
     const past = Boolean(
         interview.scheduledAt && new Date(interview.scheduledAt).getTime() < Date.now(),
@@ -214,6 +245,16 @@ function Actions({ interview }: { interview: Interview }) {
         onSuccess: ({ sent }) => {
             if (sent) toast.success('Invite sent with a calendar file.');
             else toast.error('Not sent. Email is not set up on this server.');
+        },
+    });
+    const offerTimes = useMutation({
+        mutationFn: () => shareBookingLink(interview._id, true),
+        onSuccess: ({ sent }) => {
+            if (sent) toast.success('Sent. You get a notification when they choose.');
+            else {
+                toast.error('Not sent. Email is not set up, so send this link yourself.');
+                setLinking(true);
+            }
         },
     });
     const held = useMutation({
@@ -264,7 +305,27 @@ function Actions({ interview }: { interview: Interview }) {
                         {interview.inviteOutdated ? 'Send new time' : 'Send invite'}
                     </Button>
                 )}
-            {canEdit && interview.status === 'draft' && (
+            {canEdit && choosing && interview.bookingNote && (
+                <Button variant="primary" onClick={() => setEditing(true)}>
+                    Change the times
+                </Button>
+            )}
+            {canEdit && choosing && !interview.bookingNote && (
+                <Button
+                    variant={interview.bookingSentAt ? 'secondary' : 'primary'}
+                    busy={offerTimes.isPending}
+                    onClick={() =>
+                        interview.candidateHasEmail ? offerTimes.mutate() : setLinking(true)
+                    }
+                >
+                    {!interview.candidateHasEmail
+                        ? 'Get link to choose a time'
+                        : interview.bookingSentAt
+                          ? 'Send times again'
+                          : 'Email the times'}
+                </Button>
+            )}
+            {canEdit && interview.status === 'draft' && !choosing && (
                 <Button variant="primary" onClick={() => setEditing(true)}>
                     Set a time
                 </Button>
@@ -283,11 +344,17 @@ function Actions({ interview }: { interview: Interview }) {
                     Mark as reviewed
                 </Button>
             )}
+            {linking && <BookingLink interview={interview} onClose={() => setLinking(false)} />}
             {canEdit && (
                 <Menu trigger={<IconButton label="More actions" icon={<Ellipsis size={18} />} />}>
                     {open && (
                         <MenuItem icon={<Pencil size={16} />} onSelect={() => setEditing(true)}>
                             Change time or people
+                        </MenuItem>
+                    )}
+                    {choosing && (
+                        <MenuItem icon={<LinkIcon size={16} />} onSelect={() => setLinking(true)}>
+                            Get link to choose a time
                         </MenuItem>
                     )}
                     {planned && !past && <MenuItem onSelect={held.mutate}>Mark as held</MenuItem>}

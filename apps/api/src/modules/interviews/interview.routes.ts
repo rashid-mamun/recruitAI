@@ -1,4 +1,5 @@
 import { Router, IRouter } from 'express';
+import { requireVerifiedEmail } from '@/modules/auth/verification';
 import * as InterviewController from './interview.controller';
 import {
     cancelInterview,
@@ -21,7 +22,8 @@ router.delete('/:id', InterviewController.deleteInterview);
 router.post('/:id/transcript', InterviewController.replaceTranscript);
 router.post('/:id/audio', InterviewController.uploadAudio);
 router.post('/:id/analyze', InterviewController.analyzeInterview);
-router.post('/:id/invite', sendInterviewInvite);
+router.post('/:id/invite', requireVerifiedEmail, sendInterviewInvite);
+router.post('/:id/booking-link', requireVerifiedEmail, InterviewController.shareBookingLink);
 router.post('/:id/cancel', cancelInterview);
 
 export { router as interviewRouter };

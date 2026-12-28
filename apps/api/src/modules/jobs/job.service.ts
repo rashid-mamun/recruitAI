@@ -6,7 +6,7 @@ import {
     countStagesByJob,
     percent,
 } from '@/modules/candidates/candidate.stats';
-import { NotFoundError } from '@/middleware/errorHandler';
+import { ConflictError, NotFoundError } from '@/middleware/errorHandler';
 import { organizationFilter, organizationObjectId } from '@/utils/tenant';
 import { cacheGet, cacheSet, cacheDel, CacheKeys, CacheTTL } from '@/config/redis';
 import type { CreateJobDto, UpdateJobDto, JobQueryDto } from './job.schema';
@@ -105,6 +105,27 @@ export async function updateJob(
 
     await cacheDel(CacheKeys.job(organizationId ?? 'missing', id));
     return job as unknown as IJob;
+}
+
+export async function publishJob(
+    id: string,
+    isPublic: boolean,
+    organizationId: string,
+    userId: string
+): Promise<IJob> {
+    const job = await Job.findOne({ _id: id, ...organizationFilter(organizationId) });
+    if (!job) throw new NotFoundError('Job');
+    if (isPublic && job.status !== 'active') {
+        throw new ConflictError('Open this role before you publish it.');
+    }
+    if (isPublic && !job.isPublic) {
+        job.publishedAt = new Date();
+        job.publishedBy = userId;
+    }
+    job.isPublic = isPublic;
+    await job.save();
+    await cacheDel(CacheKeys.job(organizationId, id));
+    return job.toJSON() as unknown as IJob;
 }
 
 export async function deleteJob(id: string, organizationId?: string): Promise<void> {

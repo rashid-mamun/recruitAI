@@ -22,6 +22,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { getMyWorkspaces } from '@/services/api';
 import { Avatar, IconButton, Loading, Menu, MenuItem, MenuLabel, MenuLine } from '@/ui';
 import { Notifications } from './Notifications';
+import { VerifyBanner } from './VerifyBanner';
 import { SearchDialog } from './SearchDialog';
 import { setTheme, useTheme, type ThemeChoice } from './theme';
 
@@ -109,6 +110,7 @@ export default function Shell() {
             </header>
 
             <main id="main" ref={main} tabIndex={-1}>
+                <VerifyBanner />
                 <Suspense fallback={<Loading />}>
                     <Outlet />
                 </Suspense>

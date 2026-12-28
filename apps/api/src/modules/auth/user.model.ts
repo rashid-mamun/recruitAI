@@ -47,6 +47,8 @@ const UserSchema = new Schema<IUserDocument>(
             type: Boolean,
             default: false,
         },
+        /** Only set for accounts that were asked to confirm, so older accounts are never blocked. */
+        verificationSentAt: { type: Date, default: null },
         failedLoginAttempts: {
             type: Number,
             default: 0,

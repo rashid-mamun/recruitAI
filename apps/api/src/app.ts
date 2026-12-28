@@ -15,6 +15,7 @@ import { swaggerSpec } from '@/config/swagger';
 
 import { jobRouter } from '@/modules/jobs/job.routes';
 import { candidateRouter } from '@/modules/candidates/candidate.routes';
+import { offerRouter } from '@/modules/offers/offer.routes';
 import { taskRouter } from '@/modules/tasks/task.routes';
 import { sourcingRouter } from '@/modules/sourcing/sourcing.routes';
 import { authRouter } from '@/modules/auth/auth.routes';
@@ -35,7 +36,6 @@ import { communicationRouter } from '@/modules/communications/communication.rout
 import { deliveryWebhook } from '@/modules/communications/communication.controller';
 import { notificationRouter } from '@/modules/notifications/notification.routes';
 import { stripeWebhook } from '@/modules/organizations/organization.controller';
-import { publicFormLimiter } from '@/middleware/rateLimiters';
 import { protect } from '@/middleware/authHandler';
 import { workspaceAccess } from '@/middleware/workspaceAccess';
 import { adminGuard } from '@/middleware/adminGuard';
@@ -149,7 +149,7 @@ export function createApp(): Application {
     );
 
     app.use('/api/auth', authRouter);
-    app.use('/api/public', publicFormLimiter, publicRouter);
+    app.use('/api/public', publicRouter);
     app.use('/api/admin', protect, adminGuard, publicAdminRouter);
 
     app.use('/api', protect, workspaceAccess);
@@ -200,6 +200,7 @@ export function createApp(): Application {
         })
     );
 
+    app.use('/api', offerRouter);
     app.use('/api', candidateRouter);
     app.use('/api/tasks', taskRouter);
     app.use('/api/jobs/:jobId/sourcing-tasks', sourcingRouter);

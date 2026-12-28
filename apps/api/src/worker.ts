@@ -1,6 +1,8 @@
 import { connectDB } from '@/config/db';
 import { logger } from '@/config/logger';
 import { env } from '@/config/env';
+import { isEmailDeliveryConfigured } from '@/services/email.service';
+import { resumeLostTasks } from '@/workers/resume-tasks';
 import { startSourcingWorker } from '@/workers/sourcing.worker';
 import { startScoringWorker } from '@/workers/scoring.worker';
 import { startOutreachWorker } from '@/workers/outreach.worker';
@@ -16,6 +18,7 @@ async function bootstrapWorker() {
     const scoringWorker = startScoringWorker();
     const outreachWorker = startOutreachWorker();
     const interviewAnalysisWorker = startInterviewAnalysisWorker();
+    await resumeLostTasks();
     const heartbeat = async () => {
         await redis.setex('worker:heartbeat', 45, new Date().toISOString());
     };
@@ -25,7 +28,7 @@ async function bootstrapWorker() {
     logger.info('✅  All workers started', {
         environment: env.NODE_ENV,
         queues: ['sourcing', 'scoring', 'outreach', 'interview-analysis'],
-        emailAlertsEnabled: !!(env.SMTP_HOST && env.ALERT_EMAIL_TO),
+        emailAlertsEnabled: isEmailDeliveryConfigured() && !!env.ALERT_EMAIL_TO,
     });
 
     const shutdown = async (signal: string) => {

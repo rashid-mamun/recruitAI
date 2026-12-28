@@ -1,4 +1,5 @@
 import { Router, IRouter } from 'express';
+import { requireVerifiedEmail } from '@/modules/auth/verification';
 import * as JobController from './job.controller';
 
 const router: IRouter = Router();
@@ -184,6 +185,7 @@ router.get('/:id/stats', JobController.getJobStats);
  *         description: Job not found
  */
 router.post('/:id/duplicate', JobController.duplicateJob);
+router.put('/:id/publication', requireVerifiedEmail, JobController.publishJob);
 router.post('/:id/restore', JobController.restoreJob);
 
 export { router as jobRouter };

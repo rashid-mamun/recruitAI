@@ -8,6 +8,7 @@ import { startTaskSubscriber } from '@/services/pubsub.service';
 import { startSourcingWorker } from '@/workers/sourcing.worker';
 import { startScoringWorker } from '@/workers/scoring.worker';
 import { startOutreachWorker } from '@/workers/outreach.worker';
+import { resumeLostTasks } from '@/workers/resume-tasks';
 import { startInterviewAnalysisWorker } from '@/workers/interview-analysis.worker';
 
 async function bootstrap() {
@@ -24,6 +25,8 @@ async function bootstrap() {
               startInterviewAnalysisWorker(),
           ]
         : [];
+
+    if (env.EMBEDDED_WORKERS) void resumeLostTasks();
 
     let heartbeatTimer: NodeJS.Timeout | undefined;
     if (env.EMBEDDED_WORKERS) {

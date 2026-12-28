@@ -43,6 +43,10 @@ const JobSchema = new Schema<IJobDocument>(
             type: [String],
             default: [],
         },
+        /** Shown on the careers page, where anyone can apply. */
+        isPublic: { type: Boolean, default: false },
+        publishedAt: { type: Date, default: null },
+        publishedBy: { type: String, default: null },
         deletedAt: {
             type: Date,
             default: null,

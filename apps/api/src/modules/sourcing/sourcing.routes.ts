@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { sourcingQueue } from '@/queues';
 import { createTask } from '@/modules/tasks/task.service';
+import { assertRoom } from '@/modules/organizations/plan-limits';
 import { Job } from '@/modules/jobs/job.model';
 import { ConflictError, NotFoundError } from '@/middleware/errorHandler';
 import { createSourcingProvider } from '@/modules/sourcing/providers/provider.factory';
@@ -54,6 +55,7 @@ router.post(
             throw new ConflictError('Resume this role before starting background sourcing.');
         }
 
+        await assertRoom(getAuthUser(req).organizationId!, 'candidates');
         createSourcingProvider(); // Says now, not in a failed task, when search is not set up.
         const searchQuery = query ?? [job.title, ...(job.requirements ?? []).slice(0, 3)].join(' ');
 

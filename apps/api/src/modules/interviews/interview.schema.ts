@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { linkKeySchema } from '@/utils/signed-link';
 
 const INTERVIEW_TYPES = ['screening', 'technical', 'behavioral', 'system_design', 'final'] as const;
 const INTERVIEW_STATUSES = [
@@ -26,6 +27,14 @@ const timezoneSchema = z
         }
     }, 'Time zone is not valid');
 
+const proposedTimesSchema = z.array(z.coerce.date()).max(20, 'Offer at most 20 times');
+
+export const bookingLinkSchema = z.object({ send: z.boolean().default(false) });
+export const chooseTimeSchema = linkKeySchema.extend({ time: z.coerce.date() });
+export const otherTimesSchema = linkKeySchema.extend({
+    note: z.string().trim().min(3, 'Write when you are free').max(1000),
+});
+
 export const createInterviewSchema = z.object({
     jobId: z.string().min(1, 'Job ID is required'),
     candidateId: z.string().min(1, 'Candidate ID is required'),
@@ -42,6 +51,7 @@ export const createInterviewSchema = z.object({
         .default([]),
     location: z.string().trim().max(500).default(''),
     timezone: timezoneSchema.default('UTC'),
+    proposedTimes: proposedTimesSchema.default([]),
     notes: z.string().max(20000).default(''),
     transcriptText: z.string().max(200000).optional(),
 });
@@ -60,6 +70,7 @@ export const updateInterviewSchema = z
         interviewerIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(30),
         location: z.string().trim().max(500),
         timezone: timezoneSchema,
+        proposedTimes: proposedTimesSchema,
         notes: z.string().max(20000),
     })
     .partial()

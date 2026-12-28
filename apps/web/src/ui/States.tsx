@@ -29,23 +29,32 @@ export function Loading({
     rows?: number;
     onRetry?: () => void;
 }) {
-    const [slow, setSlow] = useState(false);
+    const [wait, setWait] = useState<'short' | 'slow' | 'stuck'>('short');
     useEffect(() => {
-        const timer = setTimeout(() => setSlow(true), 10_000);
-        return () => clearTimeout(timer);
+        const slow = setTimeout(() => setWait('slow'), 5_000);
+        const stuck = setTimeout(() => setWait('stuck'), 75_000);
+        return () => {
+            clearTimeout(slow);
+            clearTimeout(stuck);
+        };
     }, []);
-    if (slow) {
+    if (wait === 'stuck') {
         return (
             <Empty
                 title="This is taking longer than usual"
                 action={<Button onClick={onRetry}>Try again</Button>}
             >
-                The server may be waking up. You can wait or try again.
+                Check your connection, then try again.
             </Empty>
         );
     }
     return (
         <div className="panel__body stack" role="status" aria-label="Loading">
+            {wait === 'slow' && (
+                <p className="muted">
+                    The server is starting up. This can take a minute, and is quick after that.
+                </p>
+            )}
             {Array.from({ length: rows }, (_, index) => (
                 <div
                     key={index}

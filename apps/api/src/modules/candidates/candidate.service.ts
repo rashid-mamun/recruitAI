@@ -233,6 +233,7 @@ export async function mergeCandidates(
                 experience: primary.experience || duplicate.experience,
                 currentCompany: primary.currentCompany || duplicate.currentCompany,
                 currentTitle: primary.currentTitle || duplicate.currentTitle,
+                appliedAt: primary.appliedAt || duplicate.appliedAt,
                 resumeFileId: primary.resumeFileId || duplicate.resumeFileId,
                 notes: [primary.notes, duplicate.notes].filter(Boolean).join('\n\n'),
                 tags: [...new Set([...(primary.tags ?? []), ...(duplicate.tags ?? [])])],

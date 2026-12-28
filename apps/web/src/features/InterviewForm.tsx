@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import {
     createInterview,
     getCandidates,
@@ -17,6 +18,7 @@ import {
     SearchInput,
     Select,
     Textarea,
+    Toggles,
     toast,
 } from '@/ui';
 import { dateTime, fromZone, localTimeZone, toZone } from '@/utils/dates';
@@ -61,7 +63,9 @@ export function InterviewForm({
     const { members } = useMemberName();
     const [person, setPerson] = useState(fixedPerson);
     const [zone, setZone] = useState(
-        interview?.timezone && interview.scheduledAt ? interview.timezone : localTimeZone(),
+        interview?.timezone && (interview.scheduledAt || interview.proposedTimes?.length)
+            ? interview.timezone
+            : localTimeZone(),
     );
     const [when, setWhen] = useState(
         interview?.scheduledAt ? toZone(interview.scheduledAt, zone) : '',
@@ -74,7 +78,19 @@ export function InterviewForm({
         interviewerIds: interview?.interviewerIds ?? [],
         notes: interview?.notes ?? '',
     });
+    const [mode, setMode] = useState<'set' | 'offer'>(
+        !interview?.scheduledAt && interview?.proposedTimes?.length ? 'offer' : 'set',
+    );
+    const [times, setTimes] = useState(() => {
+        const saved = (interview?.proposedTimes ?? []).map((moment) => toZone(moment, zone));
+        return [...saved, ...Array(Math.max(0, 3 - saved.length)).fill('')] as string[];
+    });
     const [checked, setChecked] = useState(false);
+    const offering = mode === 'offer' && interview?.status !== 'scheduled';
+    const offered = [
+        ...new Set(times.filter(Boolean).map((local) => fromZone(local, zone).toISOString())),
+    ];
+    const noTimes = offering && !offered.some((moment) => new Date(moment).getTime() > Date.now());
     const set = (changes: Partial<typeof form>) =>
         setForm((current) => ({ ...current, ...changes }));
 
@@ -94,7 +110,8 @@ export function InterviewForm({
                 ...form,
                 title: form.title.trim() || `${typeLabel} interview`,
                 round: interview?.round ?? typeLabel,
-                scheduledAt: start?.toISOString() ?? null,
+                scheduledAt: offering ? null : (start?.toISOString() ?? null),
+                proposedTimes: offering ? offered : [],
                 timezone: zone,
             };
             return interview
@@ -106,7 +123,13 @@ export function InterviewForm({
             if (saved.clashes.length) {
                 toast.error(`Saved, but there is a clash. ${clashText(saved.clashes[0])}`);
             } else {
-                toast.success(interview ? 'Interview saved.' : 'Interview planned.');
+                toast.success(
+                    offering
+                        ? 'Saved. Now send the times to the candidate.'
+                        : interview
+                          ? 'Interview saved.'
+                          : 'Interview planned.',
+                );
             }
             onClose();
             if (!interview) navigate(`/interviews/${saved._id}`);
@@ -115,7 +138,7 @@ export function InterviewForm({
     const submit = (event: FormEvent) => {
         event.preventDefault();
         setChecked(true);
-        if (person || interview) save.mutate();
+        if ((person || interview) && !noTimes) save.mutate();
     };
 
     return (
@@ -153,13 +176,28 @@ export function InterviewForm({
                                 options={lengths}
                             />
                         </Field>
-                        <Field label="Date and time" optional>
-                            <Input
-                                type="datetime-local"
-                                value={when}
-                                onChange={(event) => setWhen(event.target.value)}
-                            />
-                        </Field>
+                    </div>
+                    {interview?.status !== 'scheduled' && (
+                        <Toggles
+                            label="Who chooses the time"
+                            value={mode}
+                            onChange={setMode}
+                            options={[
+                                ['set', 'I set the time'],
+                                ['offer', 'The candidate chooses'],
+                            ]}
+                        />
+                    )}
+                    <div className="grid-2">
+                        {!offering && (
+                            <Field label="Date and time" optional>
+                                <Input
+                                    type="datetime-local"
+                                    value={when}
+                                    onChange={(event) => setWhen(event.target.value)}
+                                />
+                            </Field>
+                        )}
                         <Field label="Time zone">
                             <Select
                                 value={zone}
@@ -171,10 +209,54 @@ export function InterviewForm({
                             />
                         </Field>
                     </div>
-                    {start && zone !== localTimeZone() && (
+                    {offering && (
+                        <fieldset className="fieldset">
+                            <legend className="field__label">Times to choose from</legend>
+                            <div className="stack stack--12">
+                                <div className="grid-2">
+                                    {times.map((value, index) => (
+                                        <Input
+                                            key={index}
+                                            type="datetime-local"
+                                            aria-label={`Time ${index + 1}`}
+                                            value={value}
+                                            onChange={(event) =>
+                                                setTimes(
+                                                    times.map((old, at) =>
+                                                        at === index ? event.target.value : old,
+                                                    ),
+                                                )
+                                            }
+                                        />
+                                    ))}
+                                </div>
+                                {checked && noTimes && (
+                                    <p className="field__error">
+                                        Add at least one time that is still to come.
+                                    </p>
+                                )}
+                                {times.length < 10 && (
+                                    <div>
+                                        <Button
+                                            size="sm"
+                                            icon={<Plus size={14} />}
+                                            onClick={() => setTimes([...times, ''])}
+                                        >
+                                            Add a time
+                                        </Button>
+                                    </div>
+                                )}
+                                <p className="field__hint">
+                                    Times when an interviewer is already busy are left out. The
+                                    invite goes out as soon as the candidate chooses.
+                                </p>
+                            </div>
+                        </fieldset>
+                    )}
+                    {!offering && start && zone !== localTimeZone() && (
                         <Note>That is {dateTime(start)} for you.</Note>
                     )}
-                    {inPast && <Note tone="warn">This time has already passed.</Note>}
+                    {!offering && inPast && <Note tone="warn">This time has already passed.</Note>}
                     <Field label="Place or video link" hint="Goes into the invite.">
                         <Input
                             value={form.location}
@@ -226,7 +308,7 @@ export function InterviewForm({
                 <div className="dialog__foot">
                     <Button onClick={onClose}>Cancel</Button>
                     <Button type="submit" variant="primary" busy={save.isPending}>
-                        {interview ? 'Save' : 'Plan interview'}
+                        {interview || offering ? 'Save' : 'Plan interview'}
                     </Button>
                 </div>
             </form>

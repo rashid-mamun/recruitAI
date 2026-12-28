@@ -10,7 +10,7 @@ import { BEFORE_SCORED } from '@/modules/candidates/candidate.stage';
 import { Job as JobModel } from '@/modules/jobs/job.model';
 import { cacheGet, cacheSet, cacheDel, CacheKeys, CacheTTL } from '@/config/redis';
 import { markProcessing, markCompleted, markFailed } from '@/modules/tasks/task.service';
-import { sendTaskCompletedEmail, sendTaskFailedEmail } from '@/services/email.service';
+import { sendTaskFailedEmail } from '@/services/email.service';
 import { NotFoundError } from '@/middleware/errorHandler';
 import type { ScoringJobData } from '@/queues';
 import type { ICandidateScore } from '@/types';
@@ -156,12 +156,6 @@ export function startScoringWorker(): Worker {
 
             await markCompleted(taskId, { score: scoreObj, fromCache: false });
             await job.updateProgress(100);
-
-            await sendTaskCompletedEmail({
-                taskType: 'scoring',
-                taskId,
-                result: { candidateId, score: scoreObj.value, fromCache: false },
-            });
 
             logger.info('ScoringWorker: completed', { candidateId, score: scoreObj.value });
             return scoreObj;

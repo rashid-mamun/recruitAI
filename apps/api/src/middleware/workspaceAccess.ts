@@ -45,7 +45,7 @@ const SHARED: Rule[] = [
     { methods: ['POST'], path: route('/organizations/invites/accept') },
 ];
 
-const VIEWER_BLOCKED = [route('/candidates/[^/]+/export'), route('/candidates\\.csv')];
+const VIEWER_BLOCKED = [route('/candidates/[^/]+/(?:export|offers)'), route('/candidates\\.csv')];
 
 /**
  * Interviewers see their own interviews and the people in them, nothing else.

@@ -22,6 +22,11 @@ const LoginPage = lazy(() => import('@/pages/LoginPage'));
 const InvitePage = lazy(() => import('@/pages/InvitePage'));
 const ForgotPasswordPage = lazy(() => import('@/pages/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('@/pages/ResetPasswordPage'));
+const VerifyEmailPage = lazy(() => import('@/pages/VerifyEmailPage'));
+const CareersPage = lazy(() => import('@/pages/CareersPage'));
+const ApplyPage = lazy(() => import('@/pages/ApplyPage'));
+const BookPage = lazy(() => import('@/pages/BookPage'));
+const OfferPage = lazy(() => import('@/pages/OfferPage'));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 
 const PageLoading = () => (
@@ -62,6 +67,11 @@ function Pages() {
             <Route path="/invite" element={<InvitePage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/careers/:slug" element={<CareersPage />} />
+            <Route path="/careers/:slug/:jobId" element={<ApplyPage />} />
+            <Route path="/book" element={<BookPage />} />
+            <Route path="/offer" element={<OfferPage />} />
             <Route element={<SignedIn />}>
                 <Route path="/today" element={<TodayPage />} />
                 <Route path="/interviews" element={<InterviewsPage />} />

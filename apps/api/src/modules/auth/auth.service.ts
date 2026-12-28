@@ -12,6 +12,7 @@ import {
     createDefaultOrganizationForUser,
 } from '@/modules/organizations/organization.service';
 import { isEmailDeliveryConfigured, sendPasswordResetEmail } from '@/services/email.service';
+import { needsVerification, startVerification } from './verification';
 import type { RegisterDto, LoginDto, GoogleLoginDto } from './auth.schema';
 import type { IOrganization } from '@/types';
 import { Membership } from '@/modules/organizations/membership.model';
@@ -25,6 +26,8 @@ interface UserResponse {
     name: string;
     email: string;
     role: string;
+    /** True when the person still has to open the link we emailed. */
+    needsVerification: boolean;
     defaultOrganizationId?: string | null;
     organization?: IOrganization | null;
 }
@@ -73,6 +76,7 @@ function formatUserResponse(user: any, organization?: IOrganization | null): Use
         name: user.name,
         email: user.email,
         role: user.role,
+        needsVerification: needsVerification(user),
         defaultOrganizationId: user.defaultOrganizationId?.toString?.() ?? null,
         organization: organization ?? null,
     };
@@ -106,6 +110,8 @@ export async function registerUser(
         email: dto.email,
         password: dto.password,
         role: 'recruiter',
+        // The workspace that invited them vouches for this address.
+        emailVerified: Boolean(dto.inviteToken),
     });
 
     // Someone who was invited joins that workspace, and does not need an empty one of their own.
@@ -118,6 +124,7 @@ export async function registerUser(
 
     const organization = await createDefaultOrganizationForUser(user);
     user.defaultOrganizationId = organization._id as any;
+    await startVerification(user as any);
 
     return startSession(user, organization, context);
 }
@@ -212,6 +219,7 @@ export async function loginWithGoogle(
             email,
             authProvider: 'google',
             googleId: profile.sub,
+            emailVerified: true,
             role: 'recruiter',
         });
         const organization = await createDefaultOrganizationForUser(user);
@@ -346,6 +354,8 @@ export async function confirmPasswordReset(token: string, password: string): Pro
     }
 
     user.password = password;
+    // Opening the reset link shows that the address is theirs.
+    user.emailVerified = true;
     user.resetPasswordTokenHash = null;
     user.resetPasswordExpiresAt = null;
     user.failedLoginAttempts = 0;

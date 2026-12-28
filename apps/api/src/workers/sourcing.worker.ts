@@ -16,7 +16,7 @@ import {
     markFailed,
     createTask,
 } from '@/modules/tasks/task.service';
-import { sendTaskCompletedEmail, sendTaskFailedEmail } from '@/services/email.service';
+import { sendTaskFailedEmail } from '@/services/email.service';
 
 export function startSourcingWorker(): Worker {
     const worker = new Worker<SourcingJobData>(
@@ -155,17 +155,6 @@ export function startSourcingWorker(): Worker {
                 provider: resolvedProviderName,
             });
             await job.updateProgress(100);
-
-            await sendTaskCompletedEmail({
-                taskType: 'sourcing',
-                taskId,
-                result: {
-                    added,
-                    skipped,
-                    total: rawCandidates.length,
-                    provider: resolvedProviderName,
-                },
-            });
 
             return { added, skipped };
         },
