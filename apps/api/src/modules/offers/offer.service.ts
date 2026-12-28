@@ -127,6 +127,7 @@ export async function sendOffer(
             fromName: organization?.name,
             replyTo: sender?.email,
             sentBy: userId,
+            offerId: String(id),
         });
         if (delivery.status === 'failed') {
             throw new AppError(
@@ -309,5 +310,6 @@ async function sendCopy(offer: IOffer) {
         fromName: organization?.name,
         replyTo: sender?.email,
         sentBy: AUTOMATIC,
+        offerId: String(offer._id),
     });
 }

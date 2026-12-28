@@ -41,7 +41,9 @@ export function AddCandidatesButton({
     return (
         <>
             <Button variant={variant} icon={<Plus size={16} />} onClick={() => setOpen(true)}>
-                Add <span className="icon-on-phone">candidates</span>
+                <span>
+                    Add<span className="icon-on-phone"> candidates</span>
+                </span>
             </Button>
             {open && <AddCandidates jobId={jobId} onClose={() => setOpen(false)} />}
         </>

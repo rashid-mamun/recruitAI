@@ -1,3 +1,4 @@
+import { withLogo } from './workspace-settings';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { Organization } from './organization.model';
@@ -367,9 +368,7 @@ export async function listMyOrganizations(userId: string): Promise<{
     return {
         memberships: memberships.map(item => ({
             ...(item as unknown as IMembership),
-            organization:
-                (byId.get((item as any).organizationId.toString()) as unknown as IOrganization) ??
-                null,
+            organization: withLogo(byId.get(item.organizationId.toString())),
         })),
     };
 }

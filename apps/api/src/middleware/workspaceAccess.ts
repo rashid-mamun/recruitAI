@@ -40,7 +40,10 @@ const seesOwner = (auth: Auth, ownerType: unknown, ownerId: unknown) => {
 
 /** Everyone in a workspace may use these. */
 const SHARED: Rule[] = [
-    { methods: READ, path: route('/(organizations.*|billing/status|integrations|today)') },
+    {
+        methods: READ,
+        path: route('/(organizations.*|billing/status|integrations|today(?:/count)?)'),
+    },
     { methods: [...READ, 'POST', 'PATCH', 'DELETE'], path: route('/notifications.*') },
     { methods: ['POST'], path: route('/organizations/invites/accept') },
 ];

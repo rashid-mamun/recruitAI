@@ -23,7 +23,9 @@ export default function ForgotPasswordPage() {
                     If {email.trim()} has an account, a link to choose a new password is on its way.
                     Look in spam too.
                 </p>
-                <Link to="/login">Back to sign in</Link>
+                <Link className="tap" to="/login">
+                    Back to sign in
+                </Link>
             </AuthLayout>
         );
     }
@@ -44,7 +46,9 @@ export default function ForgotPasswordPage() {
                     Send link
                 </Button>
             </form>
-            <Link to="/login">Back to sign in</Link>
+            <Link className="tap" to="/login">
+                Back to sign in
+            </Link>
         </AuthLayout>
     );
 }

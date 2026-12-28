@@ -3,7 +3,7 @@ import { Candidate } from './candidate.model';
 import { Message } from './message.model';
 import { StageChange } from './stage-change.model';
 import { Comment } from '@/modules/collaboration/comment.model';
-import { AUTOMATIC } from '@/modules/communications/communication.service';
+import { AUTOMATIC, WITHOUT_OFFERS } from '@/modules/communications/communication.service';
 import { EmailDelivery } from '@/modules/communications/email-delivery.model';
 import { Evaluation } from '@/modules/evaluations/evaluation.model';
 import { Interview } from '@/modules/interviews/interview.model';
@@ -51,6 +51,16 @@ export interface TimelineEvent {
 const LIMIT = 200;
 const SOON = 10_000;
 const HELD = ['completed', 'analyzing', 'analysis_ready', 'reviewed'];
+/** What moves someone to another stage by itself. */
+const MOVES = new Set<Kind>([
+    'match',
+    'message',
+    'reply',
+    'email',
+    'interview_planned',
+    'offer_accepted',
+    'offer_declined',
+]);
 const short = (text?: string | null) =>
     text && text.length > 300 ? `${text.slice(0, 300).trimEnd()}…` : (text ?? undefined);
 
@@ -81,7 +91,12 @@ export async function getTimeline(candidateId: string, reader: Reader) {
             interviewer ? none : Message.find(own).sort(newest).limit(LIMIT).lean(),
             interviewer
                 ? none
-                : EmailDelivery.find({ ...own, organizationId, status: { $ne: 'preview' } })
+                : EmailDelivery.find({
+                      ...own,
+                      organizationId,
+                      status: { $ne: 'preview' },
+                      ...(offersToo ? {} : WITHOUT_OFFERS),
+                  })
                       .select('subject status sentBy sentAt createdAt')
                       .sort(newest)
                       .limit(LIMIT)
@@ -194,7 +209,7 @@ export async function getTimeline(candidateId: string, reader: Reader) {
         }
     }
     if (!interviewer) {
-        const causes = events.map(event => event.at);
+        const causes = events.filter(event => MOVES.has(event.kind)).map(event => event.at);
         for (const change of changes) {
             // A reply that moves someone to Replied is one event, not two.
             if (causes.some(at => near(at, change.createdAt, SOON))) continue;

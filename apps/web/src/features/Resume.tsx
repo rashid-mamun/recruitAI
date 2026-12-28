@@ -125,7 +125,7 @@ function Preview({ file, text }: { file: FileAsset; text?: string }) {
         queryFn: () => readFile(file),
         enabled: pdf,
         // A file never changes. A new resume is a new file.
-        staleTime: Infinity,
+        staleTime: 'static',
         gcTime: 60_000,
     });
     const url = useMemo(

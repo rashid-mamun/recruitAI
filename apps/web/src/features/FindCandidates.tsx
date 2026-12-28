@@ -6,12 +6,28 @@ import { getIntegrations, startSourcing } from '@/services/api';
 import { Button, Dialog, Field, Input, Note, Select, toast } from '@/ui';
 import type { Job } from '@/types';
 
+/** How this role can search for people, if it can. */
+export function useCandidateSearch(job: Job) {
+    const { data } = useQuery({ queryKey: ['integrations'], queryFn: getIntegrations });
+    const kind = data?.candidateSearch;
+    return kind && kind !== 'off' && job.status === 'active' ? kind : null;
+}
+
 /** Search the web for people who may fit. Hidden when the server has no search set up. */
-export function FindCandidates({ job }: { job: Job }) {
-    const [open, setOpen] = useState(false);
+export function FindCandidates({
+    job,
+    open,
+    onOpenChange: setOpen,
+    inMenu,
+}: {
+    job: Job;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    /** On a phone a menu opens this. The button is only there to show a running search. */
+    inMenu?: boolean;
+}) {
     const [text, setText] = useState('');
     const [limit, setLimit] = useState('10');
-    const integrations = useQuery({ queryKey: ['integrations'], queryFn: getIntegrations });
     const task = useTask((result) => {
         const added = Number(result.added ?? 0);
         toast.success(added ? `${added} people found and added.` : 'No new people were found.');
@@ -24,23 +40,21 @@ export function FindCandidates({ job }: { job: Job }) {
             setOpen(false);
         },
     });
-    const kind = integrations.data?.candidateSearch;
-    if (!kind || kind === 'off' || job.status !== 'active') return null;
+    const kind = useCandidateSearch(job);
+    if (!kind) return null;
 
     return (
         <>
-            <Button
-                icon={<Search size={16} />}
-                busy={task.running}
-                onClick={() => setOpen(true)}
-                aria-live="polite"
-            >
-                {task.running ? (
-                    `Searching ${task.progress}%`
-                ) : (
-                    <span className="icon-on-phone">Find candidates</span>
-                )}
-            </Button>
+            {(!inMenu || task.running) && (
+                <Button
+                    icon={<Search size={16} />}
+                    busy={task.running}
+                    onClick={() => setOpen(true)}
+                    aria-live="polite"
+                >
+                    {task.running ? `Searching ${task.progress}%` : 'Find candidates'}
+                </Button>
+            )}
             {open && (
                 <Dialog
                     title="Find candidates"

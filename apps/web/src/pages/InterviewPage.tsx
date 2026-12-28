@@ -350,7 +350,15 @@ function Actions({ interview }: { interview: Interview }) {
             )}
             {linking && <BookingLink interview={interview} onClose={() => setLinking(false)} />}
             {canEdit && (
-                <Menu trigger={<IconButton label="More actions" icon={<Ellipsis size={18} />} />}>
+                <Menu
+                    trigger={
+                        <IconButton
+                            label="More actions"
+                            variant="secondary"
+                            icon={<Ellipsis size={18} />}
+                        />
+                    }
+                >
                     {open && (
                         <MenuItem icon={<Pencil size={16} />} onSelect={() => setEditing(true)}>
                             Change time or people

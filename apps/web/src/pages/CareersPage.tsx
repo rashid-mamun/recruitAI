@@ -63,18 +63,20 @@ export default function CareersPage() {
             </section>
             {showSteps && roles.length > 0 && (
                 <section className="after">
-                    <h2>What happens after you apply</h2>
-                    <ol>
-                        {STEPS.map(([Icon, title, text]) => (
-                            <li key={title}>
-                                <Icon size={24} aria-hidden />
-                                <div>
-                                    <h3>{title}</h3>
-                                    <p>{text}</p>
-                                </div>
-                            </li>
-                        ))}
-                    </ol>
+                    <div>
+                        <h2>What happens after you apply</h2>
+                        <ol>
+                            {STEPS.map(([Icon, title, text]) => (
+                                <li key={title}>
+                                    <Icon size={24} aria-hidden />
+                                    <div>
+                                        <h3>{title}</h3>
+                                        <p>{text}</p>
+                                    </div>
+                                </li>
+                            ))}
+                        </ol>
+                    </div>
                 </section>
             )}
         </CompanyShell>

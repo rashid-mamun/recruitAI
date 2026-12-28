@@ -19,7 +19,7 @@ import {
     Users,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { needsYou, useToday } from '@/hooks/useToday';
+import { useTodayCount } from '@/hooks/useToday';
 import { CompanyLogo } from '@/features/CompanyLogo';
 import { getMyWorkspaces } from '@/services/api';
 import { IconButton, initials, Loading, Menu, MenuItem, MenuLabel, MenuLine } from '@/ui';
@@ -45,8 +45,7 @@ export default function Shell() {
     const [narrow, setNarrow] = useState(() => localStorage.getItem(NARROW_KEY) === '1');
     const [searching, setSearching] = useState(false);
     const tablet = useMedia('(max-width: 1023px)');
-    const today = useToday();
-    const waiting = today.data ? needsYou(today.data) : 0;
+    const { data: waiting = 0 } = useTodayCount();
     const main = useRef<HTMLElement>(null);
     const { pathname } = useLocation();
     const pages = PAGES.filter((page) => page.everyone || !isInterviewer);

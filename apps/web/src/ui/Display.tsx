@@ -193,6 +193,15 @@ export function Tabs<T extends string>({
 }) {
     const id = useId();
     const list = useRef<HTMLDivElement>(null);
+    // On a phone the chosen tab can be past the edge.
+    useEffect(() => {
+        const row = list.current;
+        const chosen = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+        if (!row || !chosen) return;
+        const right = chosen.offsetLeft - row.offsetLeft + chosen.offsetWidth;
+        if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+        else row.scrollLeft = Math.min(row.scrollLeft, chosen.offsetLeft - row.offsetLeft);
+    }, [value]);
     const move = (event: KeyboardEvent) => {
         const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
         if (!step) return;

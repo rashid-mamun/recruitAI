@@ -91,6 +91,7 @@ function errorMessage(error: any): string {
     if (status === 429) return 'Too many tries. Wait a few minutes and try again.';
     // Our own errors carry a code and a sentence written for people.
     if (data?.code && data.code !== 'INTERNAL_ERROR' && data.error) return data.error;
+    if (status === 401) return 'The email or password is wrong.';
     if (status === 404) return 'This was not found. It may have been deleted.';
     return 'Something went wrong on our side. Please try again.';
 }
@@ -228,6 +229,8 @@ export interface StartedTask {
 }
 
 // ─── Today and setup ─────
+/** The number next to Today in the menu. */
+export const countToday = () => get<{ count: number }>('/api/today/count');
 export const getToday = () => get<TodayData>('/api/today');
 export const getIntegrations = () => get<Integrations>('/api/integrations');
 export const sendTestEmail = () => post<{ sentTo: string }>('/api/integrations/email/test');

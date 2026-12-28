@@ -33,7 +33,7 @@ export const WAITING_LONG_DAYS = 7;
 export function waitingSince(days: number) {
     const before = { $lte: new Date(Date.now() - days * 24 * 60 * 60 * 1000) };
     return {
-        status: { $nin: ['hired', 'rejected', 'not_interested'] },
+        status: { $nin: ['hired', 'rejected', 'not_interested'] as CandidateStatus[] },
         // People added before stages were tracked have no `stageSince`.
         $or: [
             { stageSince: before },

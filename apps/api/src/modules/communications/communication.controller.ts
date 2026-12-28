@@ -58,7 +58,8 @@ export const listDeliveries = asyncHandler(async (req: Request, res: Response) =
         success: true,
         data: await service.listDeliveries(
             getAuthUser(req).organizationId!,
-            req.params.candidateId
+            req.params.candidateId,
+            getAuthUser(req).workspaceRole
         ),
     });
 });

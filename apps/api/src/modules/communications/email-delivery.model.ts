@@ -11,6 +11,8 @@ const EmailDeliverySchema = new Schema(
         candidateId: { type: Schema.Types.ObjectId, ref: 'Candidate', required: true, index: true },
         jobId: { type: Schema.Types.ObjectId, ref: 'Job', required: true, index: true },
         interviewId: { type: Schema.Types.ObjectId, ref: 'Interview', default: null },
+        /** Set when the email carries an offer. Not everyone in the workspace may read those. */
+        offerId: { type: Schema.Types.ObjectId, ref: 'Offer', default: null },
         templateId: { type: Schema.Types.ObjectId, ref: 'CommunicationTemplate', default: null },
         to: { type: String, required: true },
         subject: { type: String, required: true },

@@ -360,7 +360,7 @@ export function SkillScore({
             <p className="small">{changed ? item.humanOverrideReason : item.rationale}</p>
             {item.evidence.length > 0 && (
                 <details className="small">
-                    <summary>Evidence ({item.evidence.length})</summary>
+                    <summary className="tap">Evidence ({item.evidence.length})</summary>
                     <ul className="stack stack--8 evidence">
                         {item.evidence.map((quote, index) => (
                             <li key={index}>

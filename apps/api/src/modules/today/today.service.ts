@@ -66,17 +66,27 @@ async function needAnswer(live: Filter) {
         status: { $in: ['responded', 'interested'] },
     })
         .select(`${PERSON} stageSince respondedAt`)
+        // Past this many, the ones who wait longest are the ones to show.
+        .sort({ stageSince: 1 })
         .limit(1000)
         .lean();
     const candidateId = { $in: people.map(person => person._id) };
-    const latest = (match: Filter) => [{ $match: match }, { $sort: { createdAt: -1 as const } }];
     const [replies, messages, emails] = await Promise.all([
         Message.aggregate<{ _id: Id; text: string; at: Date }>([
-            ...latest({ candidateId, role: 'candidate' }),
+            { $match: { candidateId, role: 'candidate' } },
+            // Cut first, so sorting does not carry whole messages.
+            {
+                $project: {
+                    candidateId: 1,
+                    createdAt: 1,
+                    text: { $substrCP: ['$content', 0, 300] },
+                },
+            },
+            { $sort: { createdAt: -1 } },
             {
                 $group: {
                     _id: '$candidateId',
-                    text: { $first: { $substrCP: ['$content', 0, 300] } },
+                    text: { $first: '$text' },
                     at: { $first: '$createdAt' },
                 },
             },
@@ -113,8 +123,14 @@ async function openRoles(organizationId: string) {
         .limit(200)
         .lean();
     const ids = jobs.map(job => job._id as Id);
-    const [stages, waiting] = await Promise.all([
+    const inOpenRoles = { $in: await liveJobIds(organizationId, { status: 'active' }) };
+    const [stages, waitingLong, waiting] = await Promise.all([
         countStagesByJob(ids, organizationId),
+        Candidate.countDocuments({
+            organizationId: new mongoose.Types.ObjectId(organizationId),
+            jobId: inOpenRoles,
+            ...waitingSince(WAITING_LONG_DAYS),
+        }),
         Candidate.aggregate<{ _id: Id; count: number }>([
             {
                 $match: {
@@ -143,8 +159,26 @@ async function openRoles(organizationId: string) {
     return {
         items: roles.slice(0, 5),
         total: roles.length,
-        waitingLong: roles.reduce((sum, role) => sum + role.waitingLong, 0),
+        waitingLong,
     };
+}
+
+/** Only the number for the menu, which every page asks for. */
+export async function countWaiting(organizationId: string, userId: string, interviewer: boolean) {
+    const org = new mongoose.Types.ObjectId(organizationId);
+    const jobId = { $in: await liveJobIds(organizationId) };
+    const [people, interviews] = await Promise.all([
+        interviewer
+            ? Review.countDocuments({ organizationId: org, assignedTo: userId, status: 'open' })
+            : needAnswer({ organizationId: org, jobId }).then(({ total }) => total),
+        Interview.countDocuments({
+            organizationId: org,
+            jobId,
+            status: 'analysis_ready',
+            ...(interviewer ? { interviewerIds: userId } : {}),
+        }),
+    ]);
+    return people + interviews;
 }
 
 /** Everything else that needs a recruiter today. */

@@ -298,7 +298,7 @@ function Careers() {
                         <Note>This starts once email is set up on the server.</Note>
                     )}
                     {canManage && (
-                        <div className="form-actions">
+                        <div className="row">
                             <Button
                                 type="submit"
                                 busy={save.isPending}

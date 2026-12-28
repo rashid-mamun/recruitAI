@@ -137,10 +137,6 @@ main:focus {
     font-weight: 600;
 }
 
-.danger-text {
-    color: var(--danger);
-}
-
 .prewrap {
     white-space: pre-wrap;
     overflow-wrap: anywhere;

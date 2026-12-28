@@ -5,6 +5,7 @@ import { Candidate } from '@/modules/candidates/candidate.model';
 import { Message } from '@/modules/candidates/message.model';
 import { StageChange } from '@/modules/candidates/stage-change.model';
 import { Comment } from '@/modules/collaboration/comment.model';
+import { EmailDelivery } from '@/modules/communications/email-delivery.model';
 import { Interview } from '@/modules/interviews/interview.model';
 import { Job } from '@/modules/jobs/job.model';
 import { Offer } from '@/modules/offers/offer.model';
@@ -69,16 +70,15 @@ async function workspace() {
             ...extra,
         });
     };
-    const plan = (candidate: { _id: unknown }, extra: object = {}) =>
+    const plan = (candidate: { _id: any }, extra: object = {}) =>
         Interview.create({
             organizationId,
             jobId: job._id,
             candidateId: candidate._id,
             title: 'First talk',
             status: 'scheduled',
-            createdBy: owner.userId,
             ...extra,
-        });
+        } as any) as Promise<any>;
     return { ...owner, job, add, plan };
 }
 
@@ -112,6 +112,7 @@ describe('Today', () => {
         ]);
         const { replied } = (await call(token, 'get', '/api/today')).body.data;
         expect(replied.total).toBe(2);
+        expect((await call(token, 'get', '/api/today/count')).body.data.count).toBe(2);
         expect(replied.items.map((item: any) => [item.name, item.reply, item.jobTitle])).toEqual([
             ['Old', 'Said 4 days ago', 'QA Engineer'],
             ['Recent', 'Said 1 days ago', 'QA Engineer'],
@@ -178,6 +179,19 @@ describe('Candidate lists', () => {
 });
 
 describe('Timeline', () => {
+    it('keeps a stage move that follows a note', async () => {
+        const { token, add } = await workspace();
+        const person = await add('Rahim', { status: 'contacted' });
+        const url = `/api/candidates/${person._id}`;
+        await call(token, 'post', `/api/collaboration/candidate/${person._id}/comments`, {
+            body: 'Not a fit',
+        });
+        expect((await call(token, 'patch', url, { status: 'rejected' })).status).toBe(200);
+        const { events } = (await call(token, 'get', `${url}/timeline`)).body.data;
+        const kinds = events.map((event: any) => event.kind);
+        expect(kinds).toEqual(expect.arrayContaining(['note', 'stage']));
+    });
+
     it('tells the whole story to a recruiter and less to others', async () => {
         const { token, userId, organizationId, job, add, plan } = await workspace();
         const interviewer = await join(organizationId, 'interviewer');
@@ -219,6 +233,21 @@ describe('Timeline', () => {
                     createdByName: 'Owner',
                 })
             ),
+            ...[
+                { subject: 'Hello Rahim', body: 'Choose here: https://x.test/book#secret-key' },
+                { subject: 'Your offer from Acme: QA', body: 'https://x.test/offer#old-key' },
+                { subject: 'You accepted: QA at Acme', body: 'Dear Rahim', offerId: job._id },
+            ].map(email =>
+                EmailDelivery.create({
+                    ...about,
+                    ...email,
+                    to: 'rahim@example.com',
+                    status: 'sent',
+                    provider: 'smtp',
+                    sentBy: userId,
+                    sentAt: ago(6),
+                })
+            ),
             plan(person, { scheduledAt: ago(5), status: 'completed', title: 'Not theirs' }),
             plan(person, {
                 scheduledAt: ago(4),
@@ -246,6 +275,17 @@ describe('Timeline', () => {
         const viewed = await read(viewer.token);
         expect(viewed.kinds.has('offer_sent')).toBe(false);
         expect(viewed.text).not.toContain('A private note');
+        expect(viewed.text).toContain('Hello Rahim');
+        expect(viewed.text).not.toMatch(/Your offer|You accepted/);
+        expect(full.text).toMatch(/Your offer/);
+        const emails = async (reader: string) =>
+            JSON.stringify(
+                (await call(reader, 'get', `/api/candidates/${person._id}/email-deliveries`)).body
+            );
+        expect(await emails(token)).toContain('old-key');
+        const seen = await emails(viewer.token);
+        expect(seen).toContain('Hello Rahim');
+        expect(seen).not.toMatch(/old-key|secret-key|You accepted/);
 
         const asked = await read(interviewer.token);
         for (const kind of ['reply', 'offer_sent', 'offer_declined', 'stage']) {
@@ -309,6 +349,8 @@ describe('Company look', () => {
         expect(first.logo).toContain(`/careers/${slug}/logo/`);
         // Where the file is kept stays on the server.
         expect(first.settings.careers.logo).toBeUndefined();
+        const mine = await call(token, 'get', '/api/organizations');
+        expect(JSON.stringify(mine.body)).not.toContain('"provider"');
         const shown = await request(app).get(first.logo);
         expect(shown.status).toBe(200);
         expect(shown.headers['content-type']).toContain('image/png');

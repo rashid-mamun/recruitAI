@@ -213,7 +213,13 @@ const HeroPicture = () => (
 
 const CareersPicture = () => (
     <div className="mini-careers" style={brandStyle('#2b3a8c')}>
-        <strong>Work with us at Northstar</strong>
+        <strong>
+            <svg width="28" height="28" viewBox="0 0 48 48">
+                <rect width="48" height="48" rx="10" fill="#ffffff" />
+                <path d="M24 7l4 13 13 4-13 4-4 13-4-13-13-4 13-4z" fill="#2b3a8c" />
+            </svg>
+            Work with us at Northstar
+        </strong>
         {['Senior Backend Engineer', 'AI/ML Engineer', 'Product Designer'].map((role) => (
             <div key={role}>
                 <b>{role}</b>

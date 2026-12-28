@@ -516,16 +516,21 @@ function PeopleTable({ people, onOpen }: ListProps) {
                     {sorted.map((person) => (
                         <tr key={person._id}>
                             <td>
-                                <button
-                                    type="button"
-                                    className="card__name"
-                                    onClick={() => onOpen(person)}
-                                >
-                                    {person.name}
-                                </button>
-                                <span className="caption block">
-                                    {person.headline || person.currentTitle}
-                                </span>
+                                <div className="row cell-person">
+                                    <Avatar name={person.name} />
+                                    <div>
+                                        <button
+                                            type="button"
+                                            className="card__name"
+                                            onClick={() => onOpen(person)}
+                                        >
+                                            {person.name}
+                                        </button>
+                                        <span className="caption block">
+                                            {person.headline || person.currentTitle}
+                                        </span>
+                                    </div>
+                                </div>
                             </td>
                             <td>
                                 <StagePill status={person.status} />

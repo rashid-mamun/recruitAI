@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Upload } from 'lucide-react';
+import { Pipette, Upload } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { CompanyLogo } from '@/features/CompanyLogo';
 import { getCareersPage, removeLogo, saveLogo, updateWorkspace } from '@/services/api';
@@ -117,13 +117,18 @@ export function CareersLook({ url }: { url: string }) {
                                 onClick={() => setForm({ ...form, colour })}
                             />
                         ))}
-                        <input
-                            className="swatch swatch--own"
-                            type="color"
-                            aria-label="Choose your own colour"
-                            value={shown}
-                            onChange={(event) => setForm({ ...form, colour: event.target.value })}
-                        />
+                        <span className="swatch-own">
+                            <input
+                                className="swatch"
+                                type="color"
+                                aria-label="Choose your own colour"
+                                value={shown}
+                                onChange={(event) =>
+                                    setForm({ ...form, colour: event.target.value })
+                                }
+                            />
+                            <Pipette size={18} aria-hidden />
+                        </span>
                         <Input
                             className="swatch__code"
                             aria-label="Colour code"

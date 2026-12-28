@@ -1,7 +1,7 @@
 import { Router, type IRouter } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { getAuthUser } from '@/utils/tenant';
-import { getMyWork, getTeamWork, withScores } from './today.service';
+import { countWaiting, getMyWork, getTeamWork, withScores } from './today.service';
 
 const router: IRouter = Router();
 
@@ -18,6 +18,16 @@ router.get(
         ]);
         if (!interviewer) mine.toReview = await withScores(mine.toReview);
         res.json({ success: true, data: { ...mine, ...team } });
+    })
+);
+
+router.get(
+    '/today/count',
+    asyncHandler(async (req, res) => {
+        const { organizationId, userId, workspaceRole } = getAuthUser(req);
+        const interviewer = workspaceRole === 'interviewer';
+        const count = await countWaiting(organizationId!, userId!, interviewer);
+        res.json({ success: true, data: { count } });
     })
 );
 

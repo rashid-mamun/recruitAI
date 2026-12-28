@@ -98,6 +98,7 @@ export async function emailCandidate(input: {
     replyTo?: string;
     sentBy: string;
     interviewId?: string;
+    offerId?: string;
     templateId?: string;
 }) {
     const { candidate, subject, body } = input;
@@ -106,6 +107,7 @@ export async function emailCandidate(input: {
         candidateId: candidate._id,
         jobId: candidate.jobId,
         interviewId: input.interviewId ?? null,
+        offerId: input.offerId ?? null,
         templateId: input.templateId ?? null,
         to: candidate.email!,
         subject,
@@ -138,10 +140,27 @@ export async function emailCandidate(input: {
     return (await EmailDelivery.create({ ...record, ...result } as any)).toJSON();
 }
 
-export async function listDeliveries(organizationId: string, candidateId: string) {
+/** Emails without an offer. Those sent before `offerId` existed are known by their words. */
+export const WITHOUT_OFFERS = {
+    offerId: null,
+    subject: { $not: /^(Your offer from |You accepted: )/ },
+    body: { $not: /\/offer#/ },
+};
+
+/** A viewer reads the conversation, but gets no offer and no link that acts for the candidate. */
+export async function listDeliveries(organizationId: string, candidateId: string, role?: string) {
     const exists = await Candidate.exists({ _id: candidateId, organizationId });
     if (!exists) throw new NotFoundError('Candidate');
-    return EmailDelivery.find({ organizationId, candidateId }).sort({ createdAt: -1 }).lean();
+    const viewer = role === 'viewer';
+    const emails = await EmailDelivery.find({
+        organizationId,
+        candidateId,
+        ...(viewer ? WITHOUT_OFFERS : {}),
+    })
+        .sort({ createdAt: -1 })
+        .lean();
+    if (!viewer) return emails;
+    return emails.map(email => ({ ...email, body: email.body.replace(/\/book#\S+/g, '/book') }));
 }
 export async function applyDeliveryEvent(providerMessageId: string, event: string, error?: string) {
     return EmailDelivery.findOneAndUpdate(

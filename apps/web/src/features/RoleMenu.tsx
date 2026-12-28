@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Archive, Copy, Ellipsis, Pause, Pencil, Play } from 'lucide-react';
@@ -7,7 +7,18 @@ import { IconButton, Menu, MenuItem, MenuLine, toast } from '@/ui';
 import { RoleForm } from './RoleForm';
 import type { Job } from '@/types';
 
-export function RoleMenu({ job, onArchived }: { job: Job; onArchived?: () => void }) {
+export function RoleMenu({
+    job,
+    onArchived,
+    first,
+    variant,
+}: {
+    job: Job;
+    onArchived?: () => void;
+    /** Items that come before the usual ones. */
+    first?: ReactNode;
+    variant?: 'secondary';
+}) {
     const navigate = useNavigate();
     const [editing, setEditing] = useState(false);
     const restore = useMutation({ mutationFn: () => restoreJob(job._id) });
@@ -35,9 +46,14 @@ export function RoleMenu({ job, onArchived }: { job: Job; onArchived?: () => voi
         <>
             <Menu
                 trigger={
-                    <IconButton label={`Actions for ${job.title}`} icon={<Ellipsis size={18} />} />
+                    <IconButton
+                        label={`Actions for ${job.title}`}
+                        variant={variant}
+                        icon={<Ellipsis size={18} />}
+                    />
                 }
             >
+                {first}
                 <MenuItem icon={<Pencil size={16} />} onSelect={() => setEditing(true)}>
                     Edit
                 </MenuItem>

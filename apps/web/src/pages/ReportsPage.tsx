@@ -247,12 +247,14 @@ function Report({ data }: { data: HiringAnalytics }) {
                             <li key={step.label}>
                                 <span>{step.label}</span>
                                 <span className="funnel__track">
-                                    <span
-                                        className="funnel__bar"
-                                        style={{
-                                            width: `${(step.count / data.totals.candidates) * 100}%`,
-                                        }}
-                                    />
+                                    {step.count > 0 && (
+                                        <span
+                                            className="funnel__bar"
+                                            style={{
+                                                width: `${(step.count / data.totals.candidates) * 100}%`,
+                                            }}
+                                        />
+                                    )}
                                 </span>
                                 <span className="strong num">{step.count}</span>
                                 <span className="caption num">
@@ -341,10 +343,12 @@ function Spread({ title, rows }: { title: string; rows: Array<[string, number]> 
                     <li key={label}>
                         <span>{label}</span>
                         <span className="funnel__track">
-                            <span
-                                className="funnel__bar"
-                                style={{ width: `${(count / most) * 100}%` }}
-                            />
+                            {count > 0 && (
+                                <span
+                                    className="funnel__bar"
+                                    style={{ width: `${(count / most) * 100}%` }}
+                                />
+                            )}
                         </span>
                         <span className="strong num">{count}</span>
                     </li>
